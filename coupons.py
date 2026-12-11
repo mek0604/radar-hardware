@@ -134,6 +134,39 @@ def extract_coupon_codes(msg_html: str, plain_text: str) -> List[str]:
     return found[:4]
 
 
+def extract_post_price(plain_text: str) -> float:
+    """
+    Extracts the real product/promo price in BRL from a Telegram promo post,
+    ignoring installment prices (e.g. '10x de R$ 65') and coupon minimum spend ('acima de R$ 500').
+    """
+    if not plain_text:
+        return 0.0
+    # Strip installment phrases & coupon min-spend phrases so they don't fool price extraction
+    cleaned = re.sub(r"\d+\s*x\s*(?:de\s*)?R\$\s*[\d.,]+", " ", plain_text, flags=re.I)
+    cleaned = re.sub(
+        r"(?:acima|a partir|m[ií]nimo|compras?|pedidos?)\s*(?:de\s*)?R\$\s*[\d.,]+",
+        " ",
+        cleaned,
+        flags=re.I,
+    )
+    cleaned = re.sub(r"R\$\s*[\d.,]+\s*(?:off|de desconto)", " ", cleaned, flags=re.I)
+
+    # Prefer explicit price lines with emoji/label (💵, 💰, 🔥, "Por R$", "Apenas R$")
+    candidates: List[float] = []
+    for m in re.finditer(r"R\$\s*([\d.]+(?:,\d{2})?)", cleaned):
+        raw = m.group(1).replace(".", "").replace(",", ".")
+        try:
+            val = float(raw)
+            if val >= 20.0:
+                candidates.append(val)
+        except ValueError:
+            pass
+    if not candidates:
+        return 0.0
+    # Usually the promo price is the lowest valid non-installment price (when "De R$ X Por R$ Y")
+    return round(min(candidates), 2)
+
+
 def extract_discount_badge(plain_text: str) -> str:
     # Prefer percentage OFF (e.g. "25% OFF", "20% de desconto")
     m_pct = re.search(r"(\d{1,2}\s*%\s*(?:OFF|de desconto)?)", plain_text, re.I)
@@ -226,6 +259,7 @@ def fetch_channel_posts(username: str, limit: int = 20) -> Dict[str, Any]:
         codes = extract_coupon_codes(msg_html, plain)
         store = detect_store(t_norm, action_links)
         discount = extract_discount_badge(plain)
+        price = extract_post_price(plain)
         is_expired = any(w in t_norm for w in EXPIRED_WORDS)
         is_hardware = any(w in t_norm for w in HARDWARE_KEYWORDS)
         is_coupon = bool(codes) or any(w in t_norm for w in COUPON_TRIGGER_WORDS)
@@ -240,6 +274,7 @@ def fetch_channel_posts(username: str, limit: int = 20) -> Dict[str, Any]:
                 "codes": codes,
                 "store": store,
                 "discount": discount,
+                "price": price,
                 "is_coupon": is_coupon,
                 "is_hardware": is_hardware,
                 "is_expired": is_expired,

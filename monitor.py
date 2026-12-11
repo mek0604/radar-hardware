@@ -8,8 +8,8 @@ import urllib.request
 from typing import Any, Dict, List, Optional, Tuple
 
 import db
-from coupons import MY_PRIORITY_STORES, fetch_multiple_channels
-from filters import build_quick_links, enrich_and_score_results, normalize_text
+from coupons import MY_PRIORITY_STORES, extract_post_price, fetch_multiple_channels
+from filters import build_quick_links, enrich_and_score_results, is_rejected_item, normalize_text
 from scrapers import search_all_sources
 
 
@@ -54,6 +54,69 @@ def send_telegram_message(
             return False, f"HTTP {e.code}"
     except Exception as e:
         return False, str(e)
+
+
+def send_whatsapp_callmebot(
+    phone: str,
+    apikey: str,
+    text_plain: str,
+) -> Tuple[bool, str]:
+    """
+    Free personal WhatsApp alerts via CallMeBot (zero cost, lightweight HTTP GET).
+    Phone format: country code + DDD + number (e.g. 5581999999999).
+    """
+    clean_phone = "".join(ch for ch in (phone or "") if ch.isdigit())
+    clean_key = (apikey or "").strip()
+    if not clean_phone or not clean_key:
+        return False, "Telefone (com 55+DDD) ou API Key do CallMeBot não configurado."
+
+    qs = urllib.parse.urlencode(
+        {
+            "phone": clean_phone,
+            "text": text_plain[:900],
+            "apikey": clean_key,
+        }
+    )
+    url = f"https://api.callmebot.com/whatsapp.php?{qs}"
+    req = urllib.request.Request(url, headers={"User-Agent": "RadarHardwareBR/2.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            body = resp.read().decode("utf-8", errors="ignore")
+            if resp.status == 200 and ("queued" in body.lower() or "message" in body.lower() or "sent" in body.lower()):
+                return True, "Mensagem enviada para o WhatsApp!"
+            if "apikey is invalid" in body.lower():
+                return False, "API Key do CallMeBot inválida. Verifique a chave recebida no WhatsApp."
+            return True, f"Enviado ({body.strip()[:80]})"
+    except urllib.error.HTTPError as e:
+        return False, f"HTTP {e.code} do CallMeBot"
+    except Exception as e:
+        return False, str(e)
+
+
+def notify_user_channels(settings: Dict[str, str], html_msg: str, plain_msg: str) -> Tuple[bool, bool]:
+    """
+    Dispatches alert to Telegram Bot and/or WhatsApp (CallMeBot) when enabled.
+    Returns (telegram_sent, whatsapp_sent).
+    """
+    tg_ok = False
+    wa_ok = False
+    if (
+        settings.get("telegram_enabled") == "1"
+        and settings.get("telegram_bot_token")
+        and settings.get("telegram_chat_id")
+    ):
+        tg_ok, _ = send_telegram_message(
+            settings["telegram_bot_token"], settings["telegram_chat_id"], html_msg
+        )
+    if (
+        settings.get("whatsapp_enabled") == "1"
+        and settings.get("whatsapp_phone")
+        and settings.get("whatsapp_apikey")
+    ):
+        wa_ok, _ = send_whatsapp_callmebot(
+            settings["whatsapp_phone"], settings["whatsapp_apikey"], plain_msg
+        )
+    return tg_ok, wa_ok
 
 
 def detect_telegram_chat_id(bot_token: str) -> Tuple[bool, str, str]:
@@ -188,7 +251,7 @@ def run_watchlist_check(watchlist_id: int, force_notify_telegram: bool = True) -
         status = db.check_and_mark_seen(wl["id"], item_key, it["price"])
         if status in ("new", "price_drop"):
             sent_tg = False
-            if tg_enabled and tg_token and tg_chat and telegram_sent_count < 3:
+            if force_notify_telegram and telegram_sent_count < 3:
                 msg = build_telegram_alert_text(
                     watchlist_name=wl["name"],
                     item=it,
@@ -197,9 +260,16 @@ def run_watchlist_check(watchlist_id: int, force_notify_telegram: bool = True) -
                     resale_price=resale_price,
                     uf=wl.get("uf") or settings.get("default_uf", ""),
                 )
-                ok_tg, _ = send_telegram_message(tg_token, tg_chat, msg)
-                if ok_tg:
-                    sent_tg = True
+                plain_msg = (
+                    f"🔥 OPORTUNIDADE ({wl['name']})\n"
+                    f"{it['title'][:100]}\n"
+                    f"Preço: {format_brl(it['price'])} (Teto: {format_brl(max_price)})\n"
+                    f"Loja: {it.get('merchant') or it.get('source')}\n"
+                    f"{it['url']}"
+                )
+                ok_tg, ok_wa = notify_user_channels(settings, msg, plain_msg)
+                if ok_tg or ok_wa:
+                    sent_tg = ok_tg
                     telegram_sent_count += 1
 
             db.add_alert(
@@ -261,17 +331,138 @@ def run_watchlist_check(watchlist_id: int, force_notify_telegram: bool = True) -
     }
 
 
+def _cross_match_post_with_watchlists(
+    post: Dict[str, Any],
+    watchlists: List[Dict[str, Any]],
+    global_excl: List[str],
+    settings: Dict[str, str],
+    allow_notify: bool,
+) -> int:
+    """
+    Cross-matches a Telegram promo post (Mercado Livre, Shopee, Amazon, Pichau, Terabyte, etc.)
+    against all active Watchlists! Returns number of watchlist alerts created.
+    """
+    if post.get("is_expired"):
+        return 0
+    price = float(post.get("price") or extract_post_price(post.get("text") or "") or 0)
+    if price <= 0:
+        return 0
+
+    first_line = (post.get("text") or "").split("\n")[0].strip()
+    title_candidate = first_line[:140] if len(first_line) >= 12 else (post.get("text") or "")[:140]
+    store = post.get("store") or "Telegram"
+    channel = post.get("channel") or ""
+    post_url = post.get("action_url") or post.get("post_url") or ""
+
+    alerts_created = 0
+    for wl in watchlists:
+        if not wl.get("enabled"):
+            continue
+        max_price = float(wl.get("max_price") or 0)
+        min_price = float(wl.get("min_price") or 0)
+        resale_price = float(wl.get("resale_price") or 0)
+        if max_price > 0 and price > max_price:
+            continue
+        if min_price > 0 and price < min_price:
+            continue
+
+        wl_excl = _split_words(wl.get("exclude_words", ""))
+        rej, _ = is_rejected_item(
+            {"title": post.get("text") or title_candidate, "price": price, "category": ""},
+            query=wl["query"],
+            min_price=min_price,
+            max_price=max_price,
+            exclude_words=global_excl + wl_excl,
+            only_parts=bool(wl.get("only_parts", 1)),
+        )
+        if rej:
+            continue
+
+        # Matched! Check deduplication in seen_items
+        item_key = f"tg:{channel}:{post['msg_id']}"
+        seen_status = db.check_and_mark_seen(wl["id"], item_key, price)
+        if seen_status not in ("new", "price_drop"):
+            continue
+
+        profit = round(resale_price - price, 2) if resale_price > 0 else 0.0
+        margin = round((profit / price) * 100.0, 1) if (resale_price > 0 and price > 0) else 0.0
+
+        # If this Telegram promo beats the watchlist's current lowest price, update the Monitor card too!
+        cur_low = float(wl.get("last_lowest_price") or 0)
+        if cur_low <= 0 or price < cur_low:
+            db.update_watchlist(
+                wl["id"],
+                {
+                    "last_lowest_price": round(price, 2),
+                    "last_best_source": f"{store} (via @{channel})",
+                    "last_best_title": title_candidate,
+                    "last_best_url": post_url,
+                },
+            )
+
+        sent_tg = False
+        if allow_notify:
+            codes_str = ", ".join(post.get("codes") or [])
+            codes_html = f"\n🎟️ <b>Cupom:</b> <code>{html.escape(codes_str)}</code>" if codes_str else ""
+            profit_html = (
+                f"\n📈 <b>Revenda est.:</b> {format_brl(resale_price)} → <b>Lucro +{format_brl(profit)} ({margin:.0f}%)</b>"
+                if profit > 0
+                else ""
+            )
+            html_msg = (
+                f"🔥 <b>PEÇA DO SEU MONITOR EM PROMOÇÃO!</b>\n"
+                f"🎯 <b>Monitor:</b> {html.escape(wl['name'])}\n"
+                f"🖥️ <b>Oferta:</b> {html.escape(title_candidate)}\n"
+                f"💰 <b>Preço:</b> <b>{format_brl(price)}</b> (teto: {format_brl(max_price)})\n"
+                f"🏪 <b>Loja:</b> {html.escape(store)} (via @{html.escape(channel)})"
+                f"{codes_html}{profit_html}\n\n"
+                f"🔗 <a href=\"{html.escape(post_url)}\">Abrir Oferta Agora</a> · "
+                f"<a href=\"{html.escape(post.get('post_url') or post_url)}\">Post Original</a>"
+            )
+            plain_msg = (
+                f"🔥 PEÇA DO MONITOR EM PROMO: {wl['name']}\n"
+                f"{title_candidate}\n"
+                f"Preço: {format_brl(price)} (Teto: {format_brl(max_price)})\n"
+                f"Loja: {store} (via @{channel})\n"
+                + (f"Cupom: {codes_str}\n" if codes_str else "")
+                + f"{post_url}"
+            )
+            sent_tg, _ = notify_user_channels(settings, html_msg, plain_msg)
+
+        db.add_alert(
+            {
+                "watchlist_id": wl["id"],
+                "watchlist_name": wl["name"],
+                "title": title_candidate,
+                "price": price,
+                "resale_price": resale_price,
+                "profit_estimate": profit,
+                "margin_pct": margin,
+                "source": f"Telegram @{channel}",
+                "merchant": store,
+                "url": post_url,
+                "alert_type": "telegram_match",
+                "telegram_sent": sent_tg,
+            }
+        )
+        alerts_created += 1
+    return alerts_created
+
+
 def run_coupons_check(notify_telegram: bool = True) -> Dict[str, Any]:
     """
     Fetches all enabled public Telegram promo channels in parallel, saves new coupons,
-    updates expired status on existing ones, and optionally forwards fresh coupons
-    instantly to the user's own Telegram bot.
+    updates expired status on existing ones, cross-matches hardware posts with active
+    Watchlists (bringing Mercado Livre, Shopee, Amazon, Pichau & Terabyte deals into
+    your Monitor!), and optionally forwards fresh coupons to Telegram/WhatsApp.
     """
     channels = [c for c in db.list_telegram_channels() if c.get("enabled")]
     if not channels:
-        return {"ok": True, "checked": 0, "new_posts": 0, "new_coupons": 0, "telegram_sent": 0}
+        return {"ok": True, "checked": 0, "new_posts": 0, "new_coupons": 0, "watchlist_matches": 0, "telegram_sent": 0}
 
     settings = db.get_all_settings()
+    watchlists = [w for w in db.list_watchlists() if w.get("enabled")]
+    global_excl = _split_words(settings.get("global_exclude_words", ""))
     existing_before = len(db.list_coupons(limit=1))
     is_initial_seed = existing_before == 0
 
@@ -279,7 +470,6 @@ def run_coupons_check(notify_telegram: bool = True) -> Dict[str, Any]:
     res = fetch_multiple_channels(usernames)
     now = int(time.time())
 
-    # Update channel statuses
     ch_map = {c["username"]: c for c in channels}
     for u, st in (res.get("channel_status") or {}).items():
         ch = ch_map.get(u)
@@ -293,32 +483,38 @@ def run_coupons_check(notify_telegram: bool = True) -> Dict[str, Any]:
             upd["title"] = st["title"]
         db.update_telegram_channel(ch["id"], upd)
 
-    fwd_tg = (
+    fwd_coupons = (
         notify_telegram
         and not is_initial_seed
-        and settings.get("telegram_enabled") == "1"
         and settings.get("coupons_forward_telegram") == "1"
-        and bool(settings.get("telegram_bot_token"))
-        and bool(settings.get("telegram_chat_id"))
     )
     only_codes = settings.get("coupons_only_codes_tg") == "1"
 
     new_posts = 0
     new_coupons = 0
+    watchlist_matches = 0
     tg_sent = 0
 
     for post in res.get("posts") or []:
         is_new, cid = db.upsert_coupon_post(post)
+        age_sec = now - int(post.get("posted_at") or now)
+
+        # Cross-match every recent non-expired Telegram post against active Watchlists!
+        if watchlists and not post.get("is_expired") and age_sec < 43200:
+            allow_push = notify_telegram and not is_initial_seed and age_sec < 2700
+            watchlist_matches += _cross_match_post_with_watchlists(
+                post, watchlists, global_excl, settings, allow_notify=allow_push
+            )
+
         if not is_new:
             continue
         new_posts += 1
         if post.get("is_coupon") and not post.get("is_expired"):
             new_coupons += 1
 
-        # Forward to user's Telegram bot ONLY if recent (< 30 min), not expired, and matches filter
-        age_sec = now - int(post.get("posted_at") or now)
+        # Forward general coupons to user's Telegram/WhatsApp ONLY if enabled
         should_send = (
-            fwd_tg
+            fwd_coupons
             and tg_sent < 4
             and age_sec < 1800
             and not post.get("is_expired")
@@ -342,10 +538,13 @@ def run_coupons_check(notify_telegram: bool = True) -> Dict[str, Any]:
                 f"🔗 <a href=\"{html.escape(post['action_url'])}\">Abrir / Resgatar Agora</a> · "
                 f"<a href=\"{html.escape(post['post_url'])}\">Post @{html.escape(post['channel'])}</a>"
             )
-            ok_tg, _ = send_telegram_message(
-                settings["telegram_bot_token"], settings["telegram_chat_id"], msg
+            plain = (
+                f"⚡ CUPOM RELÂMPAGO — {post['store']} {post.get('discount') or ''}\n"
+                + (f"Cupom: {', '.join(post['codes'])}\n" if post.get("codes") else "")
+                + f"{post['text'][:240]}\n{post['action_url']}"
             )
-            if ok_tg:
+            ok_tg, ok_wa = notify_user_channels(settings, msg, plain)
+            if ok_tg or ok_wa:
                 db.mark_coupon_telegram_sent(cid)
                 tg_sent += 1
 
@@ -354,6 +553,7 @@ def run_coupons_check(notify_telegram: bool = True) -> Dict[str, Any]:
         "checked": len(channels),
         "new_posts": new_posts,
         "new_coupons": new_coupons,
+        "watchlist_matches": watchlist_matches,
         "telegram_sent": tg_sent,
         "channel_status": res.get("channel_status") or {},
     }

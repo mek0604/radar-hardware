@@ -836,7 +836,7 @@ async function loadAlerts() {
       <div class="alert-row ${a.is_read ? "" : "unread"}">
         <div class="alert-info">
           <div class="prod-badges" style="margin-bottom:4px;">
-            <span class="badge badge-tier-hot">${a.alert_type === "price_drop" ? "📉 Queda de Preço" : "🔥 Oportunidade"}</span>
+            <span class="badge badge-tier-hot">${a.alert_type === "price_drop" ? "📉 Queda de Preço" : a.alert_type === "telegram_match" ? "📡 Promo Canal Telegram" : "🔥 Oportunidade"}</span>
             <span class="badge">${esc(a.watchlist_name)}</span>
             <span class="badge">🏪 ${esc(a.merchant || a.source)}</span>
             ${a.telegram_sent ? `<span class="badge">✈️ Enviado Telegram</span>` : ""}
@@ -1126,6 +1126,9 @@ async function loadSettings() {
   $("#set-tg-enabled").checked = s.telegram_enabled === "1";
   $("#set-tg-token").value = s.telegram_bot_token || "";
   $("#set-tg-chat").value = s.telegram_chat_id || "";
+  $("#set-wa-enabled").checked = s.whatsapp_enabled === "1";
+  $("#set-wa-phone").value = s.whatsapp_phone || "";
+  $("#set-wa-key").value = s.whatsapp_apikey || "";
   $("#set-default-uf").value = s.default_uf || "";
   $("#set-global-exclude").value = s.global_exclude_words || "";
   if (s.default_uf && !$("#f-uf").value) $("#f-uf").value = s.default_uf;
@@ -1137,6 +1140,38 @@ function showTgFeedback(ok, msg) {
   fb.className = `feedback ${ok ? "ok" : "err"}`;
   fb.classList.remove("hidden");
 }
+
+function showWaFeedback(ok, msg) {
+  const fb = $("#wa-feedback");
+  fb.textContent = msg;
+  fb.className = `feedback ${ok ? "ok" : "err"}`;
+  fb.classList.remove("hidden");
+}
+
+$("#whatsapp-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  await api("/api/settings", {
+    method: "POST",
+    body: JSON.stringify({
+      whatsapp_enabled: $("#set-wa-enabled").checked ? "1" : "0",
+      whatsapp_phone: $("#set-wa-phone").value.trim(),
+      whatsapp_apikey: $("#set-wa-key").value.trim(),
+    }),
+  });
+  showWaFeedback(true, "Configurações do WhatsApp salvas!");
+  toast("WhatsApp salvo!");
+});
+
+$("#btn-test-wa").addEventListener("click", async () => {
+  const res = await api("/api/whatsapp/test", {
+    method: "POST",
+    body: JSON.stringify({
+      phone: $("#set-wa-phone").value.trim(),
+      apikey: $("#set-wa-key").value.trim(),
+    }),
+  });
+  showWaFeedback(res.ok, res.message || (res.ok ? "Enviado!" : "Falha no envio."));
+});
 
 $("#settings-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -1373,8 +1408,10 @@ $("#btn-refresh-coupons").addEventListener("click", async () => {
   btn.textContent = "Checando...";
   try {
     const res = await api("/api/coupons/refresh", { method: "POST" });
-    toast(`Canais atualizados (${res.checked || 0}) · ${res.new_coupons || 0} cupons novos!`);
+    const mTxt = res.watchlist_matches ? ` · 🎯 ${res.watchlist_matches} match(es) nos monitores!` : "";
+    toast(`Canais atualizados (${res.checked || 0}) · ${res.new_coupons || 0} cupons novos${mTxt}`);
     await loadCoupons(false);
+    if (res.watchlist_matches) { loadAlerts(); loadWatchlists(); }
   } finally {
     btn.disabled = false;
     btn.textContent = "↻ Checar Canais Agora";
