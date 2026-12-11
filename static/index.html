@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Radar Hardware BR v2.0 — Buscador &amp; Monitor de Revenda</title>
-  <link rel="stylesheet" href="/styles.css?v=4" />
+  <link rel="stylesheet" href="/styles.css?v=5" />
 </head>
 <body>
   <header class="topbar">
@@ -26,6 +26,7 @@
 
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="search">🔍 Buscador Manual</button>
+    <button class="tab" data-tab="coupons">🎟️ Cupons Relâmpago <span id="badge-coupons" class="tab-badge">0</span></button>
     <button class="tab" data-tab="monitor">🤖 Monitor Automático <span id="badge-watchlists" class="tab-badge">0</span></button>
     <button class="tab" data-tab="alerts">🔔 Alertas &amp; Promos <span id="badge-alerts" class="tab-badge badge-hot hidden">0</span></button>
     <button class="tab" data-tab="builder">🧮 Montador &amp; Histórico <span id="badge-build" class="tab-badge">0</span></button>
@@ -172,7 +173,75 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 2: MONITOR AUTOMÁTICO ==================== -->
+    <!-- ==================== TAB 2: CUPONS RELÂMPAGO (TELEGRAM) ==================== -->
+    <section id="tab-coupons" class="panel">
+      <div class="card">
+        <div class="card-header-inline">
+          <div>
+            <h2 style="margin-bottom:2px;">🎟️ Radar de Cupons Relâmpago (Canais Públicos do Telegram)</h2>
+            <span id="coupons-last-sync" class="muted">Verifica automaticamente a cada 45 segundos em segundo plano</span>
+          </div>
+          <div class="btn-group">
+            <label class="check" title="Toca um bipe no navegador assim que chegar um cupom novo">
+              <input id="cp-sound" type="checkbox" checked />
+              <span>🔊 Som ao chegar cupom</span>
+            </label>
+            <button id="btn-refresh-coupons" type="button" class="btn btn-primary btn-sm">↻ Checar Canais Agora</button>
+          </div>
+        </div>
+
+        <div class="coupons-filters-bar">
+          <input id="cp-search" type="text" placeholder="Filtrar texto, loja ou cupom (ex: meli, 25%, ssd, rtx)..." style="flex:1;min-width:200px;" />
+          <select id="cp-store" style="width:auto;">
+            <option value="">Todas as lojas</option>
+            <option value="Mercado Livre">Mercado Livre</option>
+            <option value="Shopee">Shopee</option>
+            <option value="Amazon">Amazon</option>
+            <option value="AliExpress">AliExpress</option>
+            <option value="KaBuM!">KaBuM!</option>
+            <option value="Pichau">Pichau</option>
+            <option value="Terabyte">Terabyte</option>
+            <option value="Magazine Luiza">Magazine Luiza</option>
+            <option value="ChipArt">ChipArt</option>
+            <option value="Outras">Outras</option>
+          </select>
+          <select id="cp-channel" style="width:auto;">
+            <option value="">Todos os canais</option>
+          </select>
+        </div>
+
+        <div class="search-options-row" style="margin-top:10px;">
+          <div class="btn-group">
+            <label class="check"><input id="cp-only-coupons" type="checkbox" checked /> Só cupons &amp; resgates</label>
+            <label class="check"><input id="cp-only-codes" type="checkbox" /> Só com código copiável</label>
+            <label class="check"><input id="cp-only-hw" type="checkbox" /> Só Hardware / Tech</label>
+            <label class="check"><input id="cp-hide-expired" type="checkbox" checked /> Ocultar esgotados</label>
+          </div>
+          <div class="btn-group">
+            <label class="check" title="Envia cupons novos das suas lojas automaticamente pro seu Bot do Telegram configurado na aba Configurações">
+              <input id="cp-fwd-tg" type="checkbox" />
+              <span>✈️ Enviar cupons novos pro meu Bot Telegram</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div id="coupons-list" class="coupons-grid"></div>
+
+      <div class="card" style="margin-top:18px;">
+        <div class="card-header-inline">
+          <h3>📡 Canais Públicos Monitorados (t.me/canal)</h3>
+          <span class="muted">Adicione qualquer canal público do Telegram digitando o @username ou colando o link t.me/...</span>
+        </div>
+        <form id="add-channel-form" class="inline-row" style="margin-bottom:12px;">
+          <input id="new-channel-input" type="text" placeholder="Ex.: @pcdofafapromo ou https://t.me/nerdofertas" required />
+          <button id="btn-add-channel" type="submit" class="btn btn-accent btn-sm">➕ Adicionar Canal</button>
+        </form>
+        <div id="channels-list" class="channels-grid"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: MONITOR AUTOMÁTICO ==================== -->
     <section id="tab-monitor" class="panel">
       <div class="card">
         <div class="card-header-inline">
@@ -403,6 +472,6 @@
   </main>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/app.js?v=4"></script>
+  <script src="/app.js?v=5"></script>
 </body>
 </html>

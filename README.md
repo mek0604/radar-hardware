@@ -18,7 +18,11 @@ O painel abrirá automaticamente em **http://127.0.0.1:8765**.
    - Sempre visível no topo da busca (e em cada peça monitorada), pré-filtrada pelo seu termo e faixa de preço:
    - **Amazon Quase Novo** (Menor Preço e Relevância — itens *Usado Como Novo / Muito Bom* vendidos pela Amazon), **Mercado Livre Usados** (Menor Preço e **Publicados Hoje**), **OLX** (por UF e mais recentes), **Facebook Marketplace**, **KaBuM! OpenBox** e **ChipArt OpenBox**.
 
-3. **🤖 Monitor Automático 24/7 + Alertas Grátis no Telegram:**
+3. **🎟️ Radar de Cupons Relâmpago (Canais Públicos do Telegram):**
+   - Monitora automaticamente a cada **45 segundos** os canais públicos de ofertas e cupons do Telegram (`@pcdofafapromo`, `@nerdofertas`, `@SamuelF3lipePromo`, `@promotop`, `@promoimporta`, `@CompraNoAli`, `@ofertaspcgamerbr` — e qualquer outro `@canal` que você adicionar!).
+   - Extrai códigos copiáveis com **1 clique**, detecta loja (**Mercado Livre, Shopee, Amazon, AliExpress, KaBuM!, Pichau, Terabyte, Magalu**), marca automaticamente cupons **ESGOTADOS**, toca alerta sonoro no navegador e pode encaminhar cupons novos direto pro seu **Bot do Telegram**!
+
+4. **🤖 Monitor Automático 24/7 + Alertas Grátis no Telegram:**
    - Cadastre peças com **teto de compra** e **preço médio de revenda**; o monitor roda em segundo plano e envia alertas no **Telegram** com preço, loja, lucro estimado e link direto.
    - Botão **⚡ Checar Todos Ativos** e guia passo a passo do `@BotFather` + detecção automática do `Chat ID`.
 

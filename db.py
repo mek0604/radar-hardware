@@ -2,7 +2,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 DB_PATH = Path(__file__).parent / "radar_hardware.db"
 _LOCK = threading.Lock()
@@ -108,8 +108,39 @@ def init_db() -> None:
                     created_at INTEGER NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS telegram_channels (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT NOT NULL UNIQUE,
+                    title TEXT DEFAULT '',
+                    enabled INTEGER DEFAULT 1,
+                    last_checked_at INTEGER DEFAULT 0,
+                    last_status TEXT DEFAULT '',
+                    created_at INTEGER NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS coupons (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    channel TEXT NOT NULL,
+                    channel_title TEXT DEFAULT '',
+                    msg_id INTEGER NOT NULL,
+                    post_url TEXT NOT NULL,
+                    text TEXT NOT NULL,
+                    codes TEXT DEFAULT '',
+                    store TEXT DEFAULT 'Outras',
+                    discount TEXT DEFAULT '',
+                    is_coupon INTEGER DEFAULT 0,
+                    is_hardware INTEGER DEFAULT 0,
+                    is_expired INTEGER DEFAULT 0,
+                    action_url TEXT DEFAULT '',
+                    posted_at INTEGER NOT NULL,
+                    telegram_sent INTEGER DEFAULT 0,
+                    created_at INTEGER NOT NULL,
+                    UNIQUE(channel, msg_id)
+                );
+
                 CREATE INDEX IF NOT EXISTS idx_price_history_q ON price_history(query_norm, recorded_at);
                 CREATE INDEX IF NOT EXISTS idx_alerts_created ON alerts(created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_coupons_posted ON coupons(posted_at DESC);
                 """
             )
             # Upgrade existing watchlists to direct stores (without Buscapé/Zoom) + ChipArt
@@ -124,6 +155,10 @@ def init_db() -> None:
                 "telegram_enabled": "0",
                 "default_uf": "",
                 "monitor_paused": "0",
+                "coupons_enabled": "1",
+                "coupons_interval_seconds": "45",
+                "coupons_forward_telegram": "0",
+                "coupons_only_codes_tg": "0",
                 "global_exclude_words": (
                     "caixa vazia, somente caixa, apenas caixa, com defeito, defeito, "
                     "para retirada, retirada de pecas, sucata, quebrado, quebrada, "
@@ -156,6 +191,24 @@ def init_db() -> None:
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (*s, now),
+                    )
+            # Seed user's verified public Brazilian hardware & coupon Telegram channels
+            ch_cnt = conn.execute("SELECT COUNT(*) FROM telegram_channels").fetchone()[0]
+            if ch_cnt == 0:
+                now = int(time.time())
+                seed_channels = [
+                    ("pcdofafapromo", "PC do Fafá Promoções"),
+                    ("nerdofertas", "Nerd Ofertas — Super Ofertas e Cupons"),
+                    ("SamuelF3lipePromo", "Samuel F3lipe — Promoções"),
+                    ("promotop", "PromoTop — Cupons e Ofertas"),
+                    ("promoimporta", "PromoImporta — AliExpress & Imports"),
+                    ("CompraNoAli", "Compra no Ali — AliExpress"),
+                    ("ofertaspcgamerbr", "Ofertas PC Gamer BR"),
+                ]
+                for uname, title in seed_channels:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO telegram_channels(username, title, enabled, created_at) VALUES(?,?,1,?)",
+                        (uname, title, now),
                     )
             conn.commit()
         finally:
@@ -564,5 +617,152 @@ def clear_build_items() -> None:
         try:
             conn.execute("DELETE FROM pc_build_items")
             conn.commit()
+        finally:
+            conn.close()
+
+
+# ==================== TELEGRAM COUPON CHANNELS & COUPONS ====================
+def list_telegram_channels() -> List[Dict[str, Any]]:
+    with _LOCK:
+        conn = get_conn()
+        try:
+            rows = conn.execute("SELECT * FROM telegram_channels ORDER BY enabled DESC, id ASC").fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+
+def add_telegram_channel(username: str, title: str = "") -> int:
+    now = int(time.time())
+    with _LOCK:
+        conn = get_conn()
+        try:
+            cur = conn.execute(
+                """
+                INSERT INTO telegram_channels(username, title, enabled, created_at)
+                VALUES(?, ?, 1, ?)
+                ON CONFLICT(username) DO UPDATE SET title=excluded.title, enabled=1
+                """,
+                (username, title or f"@{username}", now),
+            )
+            conn.commit()
+            return int(cur.lastrowid)
+        finally:
+            conn.close()
+
+
+def update_telegram_channel(cid: int, payload: Dict[str, Any]) -> None:
+    allowed = {"title", "enabled", "last_checked_at", "last_status"}
+    fields, vals = [], []
+    for k, v in payload.items():
+        if k in allowed:
+            if k == "enabled":
+                v = 1 if v else 0
+            fields.append(f"{k}=?")
+            vals.append(v)
+    if not fields:
+        return
+    vals.append(cid)
+    with _LOCK:
+        conn = get_conn()
+        try:
+            conn.execute(f"UPDATE telegram_channels SET {', '.join(fields)} WHERE id=?", vals)
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def delete_telegram_channel(cid: int) -> None:
+    with _LOCK:
+        conn = get_conn()
+        try:
+            row = conn.execute("SELECT username FROM telegram_channels WHERE id=?", (cid,)).fetchone()
+            if row:
+                conn.execute("DELETE FROM coupons WHERE channel=?", (row["username"],))
+            conn.execute("DELETE FROM telegram_channels WHERE id=?", (cid,))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def upsert_coupon_post(post: Dict[str, Any]) -> Tuple[bool, int]:
+    now = int(time.time())
+    codes_str = ",".join(post.get("codes") or [])
+    with _LOCK:
+        conn = get_conn()
+        try:
+            existing = conn.execute(
+                "SELECT id FROM coupons WHERE channel=? AND msg_id=?",
+                (post["channel"], int(post["msg_id"])),
+            ).fetchone()
+            if existing:
+                conn.execute(
+                    "UPDATE coupons SET text=?, codes=?, discount=?, is_expired=? WHERE id=?",
+                    (
+                        post["text"],
+                        codes_str,
+                        post.get("discount", ""),
+                        1 if post.get("is_expired") else 0,
+                        existing["id"],
+                    ),
+                )
+                conn.commit()
+                return False, int(existing["id"])
+            cur = conn.execute(
+                """
+                INSERT INTO coupons
+                (channel, channel_title, msg_id, post_url, text, codes, store, discount,
+                 is_coupon, is_hardware, is_expired, action_url, posted_at, telegram_sent, created_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)
+                """,
+                (
+                    post["channel"],
+                    post.get("channel_title", ""),
+                    int(post["msg_id"]),
+                    post["post_url"],
+                    post["text"],
+                    codes_str,
+                    post.get("store", "Outras"),
+                    post.get("discount", ""),
+                    1 if post.get("is_coupon") else 0,
+                    1 if post.get("is_hardware") else 0,
+                    1 if post.get("is_expired") else 0,
+                    post.get("action_url", ""),
+                    int(post.get("posted_at") or now),
+                    now,
+                ),
+            )
+            conn.execute(
+                "DELETE FROM coupons WHERE id NOT IN (SELECT id FROM coupons ORDER BY posted_at DESC LIMIT 400)"
+            )
+            conn.commit()
+            return True, int(cur.lastrowid)
+        finally:
+            conn.close()
+
+
+def mark_coupon_telegram_sent(coupon_id: int) -> None:
+    with _LOCK:
+        conn = get_conn()
+        try:
+            conn.execute("UPDATE coupons SET telegram_sent=1 WHERE id=?", (coupon_id,))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def list_coupons(limit: int = 120) -> List[Dict[str, Any]]:
+    with _LOCK:
+        conn = get_conn()
+        try:
+            rows = conn.execute(
+                "SELECT * FROM coupons ORDER BY posted_at DESC, id DESC LIMIT ?", (limit,)
+            ).fetchall()
+            out = []
+            for r in rows:
+                d = dict(r)
+                d["codes_list"] = [c for c in (d.get("codes") or "").split(",") if c]
+                out.append(d)
+            return out
         finally:
             conn.close()

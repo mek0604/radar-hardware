@@ -11,11 +11,13 @@ from pathlib import Path
 from typing import Any, Dict
 
 import db
+from coupons import clean_channel_username, fetch_channel_posts
 from filters import build_quick_links, enrich_and_score_results, normalize_text
 from monitor import (
     build_telegram_alert_text,
     detect_telegram_chat_id,
     monitor_service,
+    run_coupons_check,
     run_watchlist_check,
     send_telegram_message,
 )
@@ -210,6 +212,28 @@ class RadarHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "items": []})
             return
 
+        if path == "/api/coupons/refresh":
+            res = run_coupons_check(notify_telegram=True)
+            self._send_json(res)
+            return
+
+        if path == "/api/coupons/channels":
+            raw_u = body.get("username") or ""
+            uname = clean_channel_username(raw_u)
+            if not uname:
+                self._send_json({"ok": False, "error": "Informe o @username ou link t.me/canal."}, 400)
+                return
+            probe = fetch_channel_posts(uname, limit=12)
+            if not probe.get("ok"):
+                self._send_json({"ok": False, "error": probe.get("error", "Canal público não encontrado.")}, 400)
+                return
+            cid = db.add_telegram_channel(uname, probe.get("title") or f"@{uname}")
+            for p in probe.get("posts") or []:
+                db.upsert_coupon_post(p)
+            db.update_telegram_channel(cid, {"last_checked_at": int(time.time()), "last_status": "ok"})
+            self._send_json({"ok": True, "id": cid, "username": uname, "title": probe.get("title"), "imported": len(probe.get("posts") or [])}, 201)
+            return
+
         if path == "/api/saved":
             self._send_json({"ok": True, "deals": db.list_saved_deals()})
             return
@@ -220,6 +244,27 @@ class RadarHandler(BaseHTTPRequestHandler):
 
         if path == "/api/build":
             self._send_json({"ok": True, "items": db.list_build_items()})
+            return
+
+        if path == "/api/coupons":
+            limit = int(qs.get("limit", ["120"])[0] or 120)
+            coupons_list = db.list_coupons(limit=limit)
+            channels = db.list_telegram_channels()
+            settings = db.get_all_settings()
+            active_coupons = sum(1 for c in coupons_list if c.get("is_coupon") and not c.get("is_expired"))
+            self._send_json(
+                {
+                    "ok": True,
+                    "coupons": coupons_list,
+                    "active_coupons": active_coupons,
+                    "channels": channels,
+                    "last_coupons_at": monitor_service.last_coupons_at,
+                    "coupons_enabled": settings.get("coupons_enabled", "1") == "1",
+                    "coupons_forward_telegram": settings.get("coupons_forward_telegram") == "1",
+                    "coupons_only_codes_tg": settings.get("coupons_only_codes_tg") == "1",
+                    "coupons_interval_seconds": int(settings.get("coupons_interval_seconds") or 45),
+                }
+            )
             return
 
         # Serve frontend static files
@@ -284,6 +329,28 @@ class RadarHandler(BaseHTTPRequestHandler):
         if path == "/api/build/clear":
             db.clear_build_items()
             self._send_json({"ok": True, "items": []})
+            return
+
+        if path == "/api/coupons/refresh":
+            res = run_coupons_check(notify_telegram=True)
+            self._send_json(res)
+            return
+
+        if path == "/api/coupons/channels":
+            raw_u = body.get("username") or ""
+            uname = clean_channel_username(raw_u)
+            if not uname:
+                self._send_json({"ok": False, "error": "Informe o @username ou link t.me/canal."}, 400)
+                return
+            probe = fetch_channel_posts(uname, limit=12)
+            if not probe.get("ok"):
+                self._send_json({"ok": False, "error": probe.get("error", "Canal público não encontrado.")}, 400)
+                return
+            cid = db.add_telegram_channel(uname, probe.get("title") or f"@{uname}")
+            for p in probe.get("posts") or []:
+                db.upsert_coupon_post(p)
+            db.update_telegram_channel(cid, {"last_checked_at": int(time.time()), "last_status": "ok"})
+            self._send_json({"ok": True, "id": cid, "username": uname, "title": probe.get("title"), "imported": len(probe.get("posts") or [])}, 201)
             return
 
         if path == "/api/saved":
@@ -358,6 +425,14 @@ class RadarHandler(BaseHTTPRequestHandler):
             db.update_watchlist(wid, body)
             self._send_json({"ok": True, "watchlist": db.get_watchlist(wid)})
             return
+        if path.startswith("/api/coupons/channels/"):
+            try:
+                cid = int(path.split("/")[4])
+                db.update_telegram_channel(cid, body)
+                self._send_json({"ok": True})
+            except Exception:
+                self._send_json({"ok": False, "error": "ID inválido"}, 400)
+            return
         self._send_json({"ok": False, "error": "Rota não encontrada"}, 404)
 
     def do_DELETE(self) -> None:
@@ -384,6 +459,14 @@ class RadarHandler(BaseHTTPRequestHandler):
                 bid = int(path.split("/")[3])
                 db.delete_build_item(bid)
                 self._send_json({"ok": True, "items": db.list_build_items()})
+            except Exception:
+                self._send_json({"ok": False, "error": "ID inválido"}, 400)
+            return
+        if path.startswith("/api/coupons/channels/"):
+            try:
+                cid = int(path.split("/")[4])
+                db.delete_telegram_channel(cid)
+                self._send_json({"ok": True})
             except Exception:
                 self._send_json({"ok": False, "error": "ID inválido"}, 400)
             return

@@ -5,6 +5,9 @@ const state = {
   lastSearch: null,
   watchlists: [],
   buildItems: [],
+  coupons: [],
+  channels: [],
+  lastMaxCouponId: 0,
   settings: {},
   monitorPaused: false,
 };
@@ -59,9 +62,39 @@ async function api(path, opts = {}) {
 }
 
 /* ==================== TABS ==================== */
+function fmtAgo(ts) {
+  if (!ts) return "—";
+  const diff = Math.max(0, Math.floor(Date.now() / 1000) - Number(ts));
+  if (diff < 60) return `há ${diff}s`;
+  if (diff < 3600) return `há ${Math.floor(diff / 60)} min`;
+  if (diff < 86400) return `há ${Math.floor(diff / 3600)}h`;
+  return fmtDate(ts);
+}
+
+function playCouponBeep() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    [880, 1175].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      gain.gain.value = 0.08;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      const t = ctx.currentTime + i * 0.12;
+      osc.start(t);
+      osc.stop(t + 0.1);
+    });
+  } catch (_) {}
+}
+
 function switchTab(tabId) {
   $$(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabId));
   $$(".panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabId}`));
+  if (tabId === "coupons") loadCoupons();
   if (tabId === "monitor") loadWatchlists();
   if (tabId === "alerts") { loadAlerts(); loadFeed(); loadSaved(); }
   if (tabId === "builder") { loadBuild(); loadTrackedHistory(); }
@@ -1052,13 +1085,232 @@ $("#btn-save-filters").addEventListener("click", async () => {
   toast("Filtros globais salvos!");
 });
 
+/* ==================== COUPONS RADAR (TELEGRAM CHANNELS) ==================== */
+async function loadCoupons(fromPoll = false) {
+  try {
+    const data = await api("/api/coupons?limit=150");
+    if (!data.ok) return;
+    const list = data.coupons || [];
+    const maxId = list.length ? Math.max(...list.map((c) => Number(c.id || 0))) : 0;
+
+    // Alert user with beep + toast if brand-new active coupon arrived during background poll
+    if (fromPoll && state.lastMaxCouponId > 0 && maxId > state.lastMaxCouponId) {
+      const freshOnes = list.filter((c) => Number(c.id) > state.lastMaxCouponId && c.is_coupon && !c.is_expired);
+      if (freshOnes.length) {
+        const top = freshOnes[0];
+        if ($("#cp-sound")?.checked) playCouponBeep();
+        toast(`🎟️ Novo cupom (${top.store}): ${top.codes_list?.length ? top.codes_list[0] : (top.discount || "Confira agora!")}`);
+      }
+    }
+    if (maxId > state.lastMaxCouponId) state.lastMaxCouponId = maxId;
+
+    state.coupons = list;
+    state.channels = data.channels || [];
+    $("#badge-coupons").textContent = data.active_coupons || 0;
+    $("#cp-fwd-tg").checked = !!data.coupons_forward_telegram;
+    $("#coupons-last-sync").textContent = data.last_coupons_at
+      ? `Última leitura: ${fmtAgo(data.last_coupons_at)} · checa a cada ${data.coupons_interval_seconds || 45}s`
+      : "Aguardando primeira leitura dos canais...";
+
+    // Populate channel filter dropdown
+    const chSel = $("#cp-channel");
+    const curCh = chSel.value;
+    chSel.innerHTML =
+      `<option value="">Todos os canais (${state.channels.length})</option>` +
+      state.channels.map((c) => `<option value="${esc(c.username)}">@${esc(c.username)}</option>`).join("");
+    chSel.value = curCh;
+
+    renderCoupons();
+    renderChannels();
+  } catch (_) {}
+}
+
+function renderCoupons() {
+  const container = $("#coupons-list");
+  const q = ($("#cp-search").value || "").trim().toLowerCase();
+  const storeF = $("#cp-store").value;
+  const chF = $("#cp-channel").value;
+  const onlyCoupons = $("#cp-only-coupons").checked;
+  const onlyCodes = $("#cp-only-codes").checked;
+  const onlyHw = $("#cp-only-hw").checked;
+  const hideExpired = $("#cp-hide-expired").checked;
+
+  let list = [...state.coupons];
+  if (onlyCoupons) list = list.filter((c) => c.is_coupon);
+  if (onlyCodes) list = list.filter((c) => c.codes_list && c.codes_list.length > 0);
+  if (onlyHw) list = list.filter((c) => c.is_hardware);
+  if (hideExpired) list = list.filter((c) => !c.is_expired);
+  if (storeF) list = list.filter((c) => c.store === storeF);
+  if (chF) list = list.filter((c) => c.channel === chF);
+  if (q) {
+    list = list.filter(
+      (c) =>
+        (c.text || "").toLowerCase().includes(q) ||
+        (c.codes || "").toLowerCase().includes(q) ||
+        (c.store || "").toLowerCase().includes(q) ||
+        (c.channel || "").toLowerCase().includes(q)
+    );
+  }
+
+  if (!list.length) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <h3>Nenhum cupom com esses filtros agora</h3>
+        <p>Clique em <b>↻ Checar Canais Agora</b> acima ou desmarque algum filtro (como "Só com código" ou "Só Hardware") para ver todas as ofertas recentes dos seus canais.</p>
+      </div>`;
+    return;
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  container.innerHTML = list
+    .slice(0, 60)
+    .map((c) => {
+      const isFresh = !c.is_expired && (nowSec - Number(c.posted_at || 0)) < 1800;
+      const cls = c.is_expired ? "expired" : isFresh ? "fresh" : "";
+      const codesHtml = (c.codes_list || [])
+        .map(
+          (code) =>
+            `<button type="button" class="btn-copy-code" data-copy-code="${esc(code)}">📋 COPIAR: ${esc(code)}</button>`
+        )
+        .join("");
+
+      return `
+        <article class="coupon-card ${cls}">
+          <div>
+            <div class="prod-badges" style="margin-bottom:8px;">
+              <span class="badge">🏪 ${esc(c.store)}</span>
+              ${c.discount ? `<span class="badge badge-discount">🔥 ${esc(c.discount)}</span>` : ""}
+              ${c.is_hardware ? `<span class="badge badge-tier-good">🖥️ Hardware</span>` : ""}
+              ${c.is_expired ? `<span class="badge badge-tier-high">❌ Esgotado</span>` : isFresh ? `<span class="badge badge-tier-hot">⚡ Recente</span>` : ""}
+              <span class="badge">@${esc(c.channel)} · ${fmtAgo(c.posted_at)}</span>
+            </div>
+            ${codesHtml ? `<div class="coupon-codes-row" style="margin-bottom:8px;">${codesHtml}</div>` : ""}
+            <div class="coupon-text">${esc(c.text)}</div>
+          </div>
+          <div class="prod-actions">
+            <a class="btn btn-primary btn-sm" href="${esc(c.action_url || c.post_url)}" target="_blank" rel="noopener">🔗 Resgatar / Abrir ↗</a>
+            <a class="btn btn-ghost btn-sm" href="${esc(c.post_url)}" target="_blank" rel="noopener">✈️ Post Telegram</a>
+          </div>
+        </article>`;
+    })
+    .join("");
+
+  container.querySelectorAll("[data-copy-code]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const code = btn.dataset.copyCode;
+      try {
+        await navigator.clipboard.writeText(code);
+        const orig = btn.textContent;
+        btn.textContent = `✅ COPIADO: ${code}`;
+        toast(`Cupom ${code} copiado!`);
+        setTimeout(() => { btn.textContent = orig; }, 2200);
+      } catch (_) {
+        toast(`Cupom: ${code}`);
+      }
+    });
+  });
+}
+
+function renderChannels() {
+  const el = $("#channels-list");
+  if (!state.channels.length) {
+    el.innerHTML = `<p class="muted">Nenhum canal cadastrado.</p>`;
+    return;
+  }
+  el.innerHTML = state.channels
+    .map(
+      (ch) => `
+      <div class="channel-pill ${ch.enabled ? "" : "off"}">
+        <div style="min-width:0;">
+          <div><strong>@${esc(ch.username)}</strong></div>
+          <div class="muted" style="font-size:0.75rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(ch.title || "")} · ${esc(ch.last_status || "aguardando")}</div>
+        </div>
+        <div class="btn-group">
+          <button class="btn btn-ghost btn-sm" data-ch-toggle="${ch.id}">${ch.enabled ? "Pausar" : "Ativar"}</button>
+          <button class="btn btn-danger btn-sm" data-ch-del="${ch.id}">✕</button>
+        </div>
+      </div>`
+    )
+    .join("");
+
+  el.querySelectorAll("[data-ch-toggle]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const ch = state.channels.find((x) => String(x.id) === btn.dataset.chToggle);
+      if (!ch) return;
+      await api(`/api/coupons/channels/${ch.id}`, {
+        method: "PUT",
+        body: JSON.stringify({ enabled: !ch.enabled }),
+      });
+      loadCoupons();
+    });
+  });
+
+  el.querySelectorAll("[data-ch-del]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!confirm("Remover este canal do radar de cupons?")) return;
+      await api(`/api/coupons/channels/${btn.dataset.chDel}`, { method: "DELETE" });
+      loadCoupons();
+    });
+  });
+}
+
+$("#btn-refresh-coupons").addEventListener("click", async () => {
+  const btn = $("#btn-refresh-coupons");
+  btn.disabled = true;
+  btn.textContent = "Checando...";
+  try {
+    const res = await api("/api/coupons/refresh", { method: "POST" });
+    toast(`Canais atualizados (${res.checked || 0}) · ${res.new_coupons || 0} cupons novos!`);
+    await loadCoupons(false);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "↻ Checar Canais Agora";
+  }
+});
+
+$("#add-channel-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const inp = $("#new-channel-input");
+  const btn = $("#btn-add-channel");
+  btn.disabled = true;
+  btn.textContent = "Validando...";
+  try {
+    const res = await api("/api/coupons/channels", {
+      method: "POST",
+      body: JSON.stringify({ username: inp.value.trim() }),
+    });
+    if (res.ok) {
+      inp.value = "";
+      toast(`Canal @${res.username} adicionado (${res.imported || 0} posts importados)!`);
+      loadCoupons(false);
+    } else {
+      toast(res.error || "Não foi possível adicionar este canal.");
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "➕ Adicionar Canal";
+  }
+});
+
+$("#cp-fwd-tg").addEventListener("change", async () => {
+  const val = $("#cp-fwd-tg").checked ? "1" : "0";
+  await api("/api/settings", { method: "POST", body: JSON.stringify({ coupons_forward_telegram: val }) });
+  toast(val === "1" ? "Cupons novos serão encaminhados pro seu Bot do Telegram!" : "Encaminhamento de cupons pro Telegram desativado.");
+});
+
+["#cp-search", "#cp-store", "#cp-channel", "#cp-only-coupons", "#cp-only-codes", "#cp-only-hw", "#cp-hide-expired"].forEach((id) => {
+  $(id).addEventListener("input", renderCoupons);
+  $(id).addEventListener("change", renderCoupons);
+});
+
 /* ==================== INIT ==================== */
 (async function init() {
   renderDefaultUsedLinks();
-  await Promise.all([refreshHealth(), loadWatchlists(), loadAlerts(), loadBuild(), loadSettings()]);
+  await Promise.all([refreshHealth(), loadCoupons(false), loadWatchlists(), loadAlerts(), loadBuild(), loadSettings()]);
   renderDefaultUsedLinks();
   setInterval(() => {
     refreshHealth();
     loadAlerts();
-  }, 30000);
+    loadCoupons(true);
+  }, 25000);
 })();

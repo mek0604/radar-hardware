@@ -8,6 +8,7 @@ import urllib.request
 from typing import Any, Dict, List, Optional, Tuple
 
 import db
+from coupons import MY_PRIORITY_STORES, fetch_multiple_channels
 from filters import build_quick_links, enrich_and_score_results, normalize_text
 from scrapers import search_all_sources
 
@@ -242,9 +243,107 @@ def run_watchlist_check(watchlist_id: int, force_notify_telegram: bool = True) -
     }
 
 
+def run_coupons_check(notify_telegram: bool = True) -> Dict[str, Any]:
+    """
+    Fetches all enabled public Telegram promo channels in parallel, saves new coupons,
+    updates expired status on existing ones, and optionally forwards fresh coupons
+    instantly to the user's own Telegram bot.
+    """
+    channels = [c for c in db.list_telegram_channels() if c.get("enabled")]
+    if not channels:
+        return {"ok": True, "checked": 0, "new_posts": 0, "new_coupons": 0, "telegram_sent": 0}
+
+    settings = db.get_all_settings()
+    existing_before = len(db.list_coupons(limit=1))
+    is_initial_seed = existing_before == 0
+
+    usernames = [c["username"] for c in channels]
+    res = fetch_multiple_channels(usernames)
+    now = int(time.time())
+
+    # Update channel statuses
+    ch_map = {c["username"]: c for c in channels}
+    for u, st in (res.get("channel_status") or {}).items():
+        ch = ch_map.get(u)
+        if not ch:
+            continue
+        upd = {
+            "last_checked_at": now,
+            "last_status": "ok" if st.get("ok") else (st.get("error") or "erro"),
+        }
+        if st.get("title") and st["title"] != f"@{u}":
+            upd["title"] = st["title"]
+        db.update_telegram_channel(ch["id"], upd)
+
+    fwd_tg = (
+        notify_telegram
+        and not is_initial_seed
+        and settings.get("telegram_enabled") == "1"
+        and settings.get("coupons_forward_telegram") == "1"
+        and bool(settings.get("telegram_bot_token"))
+        and bool(settings.get("telegram_chat_id"))
+    )
+    only_codes = settings.get("coupons_only_codes_tg") == "1"
+
+    new_posts = 0
+    new_coupons = 0
+    tg_sent = 0
+
+    for post in res.get("posts") or []:
+        is_new, cid = db.upsert_coupon_post(post)
+        if not is_new:
+            continue
+        new_posts += 1
+        if post.get("is_coupon") and not post.get("is_expired"):
+            new_coupons += 1
+
+        # Forward to user's Telegram bot ONLY if recent (< 30 min), not expired, and matches filter
+        age_sec = now - int(post.get("posted_at") or now)
+        should_send = (
+            fwd_tg
+            and tg_sent < 4
+            and age_sec < 1800
+            and not post.get("is_expired")
+            and post.get("is_coupon")
+            and (post.get("store") in MY_PRIORITY_STORES or post.get("is_hardware"))
+            and (not only_codes or bool(post.get("codes")))
+        )
+        if should_send:
+            codes_html = (
+                "\n🎟️ <b>Cupom (toque para copiar):</b> "
+                + " · ".join(f"<code>{html.escape(c)}</code>" for c in post["codes"])
+                if post.get("codes")
+                else ""
+            )
+            disc_html = f" ({html.escape(post['discount'])})" if post.get("discount") else ""
+            snippet = html.escape(post["text"][:280])
+            msg = (
+                f"⚡ <b>CUPOM RELÂMPAGO — {html.escape(post['store'])}{disc_html}</b>"
+                f"{codes_html}\n\n"
+                f"{snippet}\n\n"
+                f"🔗 <a href=\"{html.escape(post['action_url'])}\">Abrir / Resgatar Agora</a> · "
+                f"<a href=\"{html.escape(post['post_url'])}\">Post @{html.escape(post['channel'])}</a>"
+            )
+            ok_tg, _ = send_telegram_message(
+                settings["telegram_bot_token"], settings["telegram_chat_id"], msg
+            )
+            if ok_tg:
+                db.mark_coupon_telegram_sent(cid)
+                tg_sent += 1
+
+    return {
+        "ok": True,
+        "checked": len(channels),
+        "new_posts": new_posts,
+        "new_coupons": new_coupons,
+        "telegram_sent": tg_sent,
+        "channel_status": res.get("channel_status") or {},
+    }
+
+
 class BackgroundMonitor:
     """
-    Ultra-lightweight daemon thread that checks due watchlists politely in the background.
+    Ultra-lightweight daemon thread that checks due watchlists + fast Telegram coupon channels.
     Uses almost 0% CPU while sleeping.
     """
 
@@ -252,6 +351,7 @@ class BackgroundMonitor:
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self.last_tick_at: int = 0
+        self.last_coupons_at: int = 0
         self.currently_checking: Optional[str] = None
 
     def start(self) -> None:
@@ -265,14 +365,25 @@ class BackgroundMonitor:
         self._stop.set()
 
     def _loop(self) -> None:
-        # Initial brief pause so server startup is instant
-        self._stop.wait(4)
+        self._stop.wait(3)
         while not self._stop.is_set():
-            self.last_tick_at = int(time.time())
+            now = int(time.time())
+            self.last_tick_at = now
             try:
                 settings = db.get_all_settings()
+
+                # 1. Fast Telegram Coupons Radar (default every 45 seconds!)
+                if settings.get("coupons_enabled", "1") == "1":
+                    c_interval = max(25, int(settings.get("coupons_interval_seconds") or 45))
+                    if (now - self.last_coupons_at) >= c_interval:
+                        self.last_coupons_at = now
+                        try:
+                            run_coupons_check(notify_telegram=True)
+                        except Exception as e:
+                            print(f"[Cupons] Erro ao checar canais: {e}")
+
+                # 2. Hardware Price Watchlists
                 if settings.get("monitor_paused") != "1":
-                    now = int(time.time())
                     watchlists = db.list_watchlists()
                     for wl in watchlists:
                         if self._stop.is_set():
@@ -289,11 +400,10 @@ class BackgroundMonitor:
                                 print(f"[Monitor] Erro ao checar {wl['name']}: {e}")
                             finally:
                                 self.currently_checking = None
-                            # Small polite pause between different watchlists
-                            self._stop.wait(3)
+                            self._stop.wait(2)
             except Exception as e:
                 print(f"[Monitor] Erro no loop: {e}")
-            self._stop.wait(20)
+            self._stop.wait(15)
 
 
 monitor_service = BackgroundMonitor()
