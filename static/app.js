@@ -395,11 +395,26 @@ function renderProducts(items) {
 
   const container = $("#results-list");
   if (!list.length) {
+    const reasons = state.lastSearch?.stats?.rejected_reasons || {};
+    const pcHidden = reasons.pc_ou_notebook || 0;
+    const extraHint = pcHidden > 0
+      ? `<p><b>Motivo:</b> nenhuma peça avulsa nova em estoque nas lojas diretas agora — encontramos <b>${pcHidden} PCs/Notebooks completos</b> ocultados pelo filtro "Só peça avulsa".</p>
+         <p>Para peças que saíram de linha (como a série RTX 4070), use os botões de <b>♻️ Garimpo de Usados (OLX, Facebook, ML Usados, Amazon Quase Novo)</b> acima!</p>
+         <button id="btn-show-pcs" type="button" class="btn btn-ghost btn-sm" style="margin-top:8px;">👁️ Mostrar também PCs e Notebooks</button>`
+      : `<p>Nenhuma peça avulsa nova encontrada nas lojas diretas com esse termo/filtro. Tente um termo com a marca/linha (ex.: <code>rtx 5070</code>, <code>rtx 4060</code>) ou clique nos botões de <b>♻️ Usados</b> e <b>🛒 Suas Lojas Favoritas</b> acima!</p>`;
+
     container.innerHTML = `
       <div class="empty-state">
-        <h3>Nenhuma peça passou nos filtros ativos</h3>
-        <p>Tente remover o teto de preço, desmarcar "Modelo exato" ou usar os botões de <b>♻️ Garimpo de Usados (Amazon Quase Novo, ML Usados, OLX, Facebook)</b> acima!</p>
+        <h3>Nenhuma peça nova em estoque passou nos filtros</h3>
+        ${extraHint}
       </div>`;
+    const btnPcs = $("#btn-show-pcs");
+    if (btnPcs) {
+      btnPcs.addEventListener("click", () => {
+        $("#f-only-parts").checked = false;
+        runSearch(false);
+      });
+    }
     return;
   }
 

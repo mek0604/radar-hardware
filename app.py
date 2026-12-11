@@ -133,7 +133,7 @@ class RadarHandler(BaseHTTPRequestHandler):
                 uf = settings.get("default_uf", "")
             global_excl = _split_words(settings.get("global_exclude_words", ""))
 
-            raw = search_all_sources(q, sources=sources, use_cache=use_cache)
+            raw = search_all_sources(q, sources=sources, use_cache=use_cache, only_parts=only_parts)
             scored = enrich_and_score_results(
                 raw["items"],
                 query=q,

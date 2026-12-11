@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Radar Hardware BR v2.0 — Buscador &amp; Monitor de Revenda</title>
-  <link rel="stylesheet" href="/styles.css?v=6" />
+  <link rel="stylesheet" href="/styles.css?v=7" />
 </head>
 <body>
   <header class="topbar">
@@ -46,6 +46,8 @@
 
           <div class="presets-row">
             <span class="muted">Atalhos hardware:</span>
+            <button type="button" class="chip" data-preset="rtx 5060" data-min="1800" data-resale="3800">RTX 5060</button>
+            <button type="button" class="chip" data-preset="rtx 5070" data-min="3500" data-resale="6800">RTX 5070</button>
             <button type="button" class="chip" data-preset="rtx 4060" data-min="1200" data-resale="2450">RTX 4060</button>
             <button type="button" class="chip" data-preset="rx 6600" data-min="700" data-resale="1450">RX 6600</button>
             <button type="button" class="chip" data-preset="ryzen 5 5600" data-min="350" data-resale="920">Ryzen 5 5600</button>
@@ -53,7 +55,6 @@
             <button type="button" class="chip" data-preset="placa mae b550m" data-min="300" data-resale="750">Placa-Mãe B550M</button>
             <button type="button" class="chip" data-preset="ssd nvme 1tb" data-min="180" data-resale="480">SSD NVMe 1TB</button>
             <button type="button" class="chip" data-preset="memoria ram 16gb ddr4" data-min="110" data-resale="320">RAM 16GB DDR4</button>
-            <button type="button" class="chip" data-preset="fonte 650w 80 plus" data-min="160" data-resale="400">Fonte 650W</button>
           </div>
 
           <div class="filters-grid">
@@ -472,6 +473,6 @@
   </main>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/app.js?v=6"></script>
+  <script src="/app.js?v=7"></script>
 </body>
 </html>

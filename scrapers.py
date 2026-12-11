@@ -1,3 +1,4 @@
+import base64
 import gzip
 import html
 import json
@@ -57,16 +58,26 @@ def _http_get(
 
 
 # ==================== 1. KABUM! (JSON API v2) ====================
-def search_kabum(query: str, limit: int = 36) -> List[Dict[str, Any]]:
-    url = (
-        "https://servicespub.prod.api.aws.grupokabum.com.br/catalog/v2/products"
-        f"?query={quote(query)}&page_number=1&page_size={limit}"
-    )
-    txt = _http_get(url, timeout=10, extra_headers={"Accept": "application/json"})
-    payload = json.loads(txt)
-    out: List[Dict[str, Any]] = []
+def search_kabum(query: str, limit: int = 36, only_parts: bool = False) -> List[Dict[str, Any]]:
+    def _fetch_kb(use_hw_facet: bool) -> List[Dict[str, Any]]:
+        url = (
+            "https://servicespub.prod.api.aws.grupokabum.com.br/catalog/v2/products"
+            f"?query={quote(query)}&page_number=1&page_size={limit}"
+        )
+        if use_hw_facet:
+            ff = base64.b64encode(json.dumps({"category": ["Hardware"]}).encode("utf-8")).decode("ascii")
+            url += f"&facet_filters={quote(ff)}"
+        txt = _http_get(url, timeout=10, extra_headers={"Accept": "application/json"})
+        return json.loads(txt).get("data") or []
 
-    for entry in payload.get("data") or []:
+    # When searching standalone parts, try KaBuM's Hardware facet first so full PCs/Notebooks
+    # don't crowd out real GPUs/CPUs/Motherboards; fallback to general search if empty (e.g. monitors/peripherals).
+    entries = _fetch_kb(True) if only_parts else []
+    if len(entries) < 4:
+        entries = _fetch_kb(False)
+
+    out: List[Dict[str, Any]] = []
+    for entry in entries:
         attrs = entry.get("attributes") or {}
         if not attrs.get("available", True):
             continue
@@ -550,12 +561,13 @@ def search_all_sources(
     query: str,
     sources: Optional[List[str]] = None,
     use_cache: bool = True,
+    only_parts: bool = True,
 ) -> Dict[str, Any]:
     selected = [s for s in (sources or ALL_SOURCE_IDS) if s in COLLECTORS]
     if not selected:
         selected = list(ALL_SOURCE_IDS)
 
-    cache_key = f"search:{normalize_text(query)}:{','.join(sorted(selected))}"
+    cache_key = f"search:{normalize_text(query)}:{','.join(sorted(selected))}:p{int(only_parts)}"
     now = time.time()
     if use_cache:
         cached = _CACHE.get(cache_key)
@@ -569,7 +581,7 @@ def search_all_sources(
         t0 = time.time()
         _, fn = COLLECTORS[src_id]
         try:
-            res = fn(query)
+            res = search_kabum(query, only_parts=only_parts) if src_id == "kabum" else fn(query)
             return src_id, res, round(time.time() - t0, 2), "ok"
         except urllib.error.HTTPError as e:
             return src_id, [], round(time.time() - t0, 2), f"HTTP {e.code}"

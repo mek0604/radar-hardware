@@ -28,6 +28,7 @@ ACCESSORY_WORDS = [
     "suporte gpu",
     "suporte placa",
     "cabo adaptador",
+    "cabo usb",
     "adaptador ",
     "riser",
     "extensor",
@@ -45,6 +46,15 @@ ACCESSORY_WORDS = [
     "backplate avulso",
     "ventoinha de reposicao",
     "fan de reposicao",
+    "toner ",
+    "cartucho ",
+    "guarda roupa",
+    "comoda ",
+    "colchao",
+    "sapateira",
+    "armario ",
+    "perfume ",
+    "creatina ",
 ]
 
 STOPWORDS = {
