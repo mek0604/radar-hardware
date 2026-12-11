@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Radar Hardware BR — Buscador &amp; Monitor de Revenda</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-badge">⚡</div>
+      <div>
+        <h1>Radar Hardware BR</h1>
+        <p class="subtitle">Buscador multi-lojas + Monitor de ofertas para revenda de PCs</p>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div id="monitor-pill" class="status-pill">
+        <span class="dot"></span>
+        <span id="monitor-status-text">Monitor ativo</span>
+      </div>
+      <button id="btn-toggle-monitor" class="btn btn-ghost btn-sm" title="Pausar/Retomar monitoramento em segundo plano">Pausar</button>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="search">🔍 Buscador Manual</button>
+    <button class="tab" data-tab="monitor">🤖 Monitor Automático <span id="badge-watchlists" class="tab-badge">0</span></button>
+    <button class="tab" data-tab="alerts">🔔 Alertas &amp; Promos <span id="badge-alerts" class="tab-badge badge-hot hidden">0</span></button>
+    <button class="tab" data-tab="history">📊 Histórico &amp; OLX/FB</button>
+    <button class="tab" data-tab="settings">⚙️ Telegram &amp; Filtros</button>
+  </nav>
+
+  <main class="container">
+    <!-- ==================== TAB 1: BUSCADOR MANUAL ==================== -->
+    <section id="tab-search" class="panel active">
+      <div class="card search-card">
+        <form id="search-form" class="search-form">
+          <div class="search-main-row">
+            <input id="q-input" type="text" placeholder="Ex.: rtx 4060, ryzen 5 5600, placa mae b550m, ssd nvme 1tb..." autocomplete="off" required />
+            <button id="btn-search" type="submit" class="btn btn-primary">Buscar Agora</button>
+            <button id="btn-search-refresh" type="button" class="btn btn-ghost" title="Ignorar cache e buscar ao vivo">↻ Ao Vivo</button>
+          </div>
+
+          <div class="presets-row">
+            <span class="muted">Atalhos hardware:</span>
+            <button type="button" class="chip" data-preset="rtx 4060" data-min="1200" data-resale="2350">RTX 4060</button>
+            <button type="button" class="chip" data-preset="rx 6600" data-min="700" data-resale="1450">RX 6600</button>
+            <button type="button" class="chip" data-preset="ryzen 5 5600" data-min="350" data-resale="920">Ryzen 5 5600</button>
+            <button type="button" class="chip" data-preset="placa mae b550m" data-min="300" data-resale="750">Placa-Mãe B550M</button>
+            <button type="button" class="chip" data-preset="ssd nvme 1tb" data-min="180" data-resale="480">SSD NVMe 1TB</button>
+            <button type="button" class="chip" data-preset="memoria ram 16gb ddr4" data-min="110" data-resale="320">RAM 16GB DDR4</button>
+            <button type="button" class="chip" data-preset="fonte 650w 80 plus" data-min="160" data-resale="400">Fonte 650W</button>
+          </div>
+
+          <div class="filters-grid">
+            <label class="field">
+              <span>Preço Mín. (R$)</span>
+              <input id="f-min" type="number" min="0" step="10" placeholder="Corta lixo" />
+            </label>
+            <label class="field">
+              <span>Teto de Compra (R$)</span>
+              <input id="f-max" type="number" min="0" step="10" placeholder="Sem limite" />
+            </label>
+            <label class="field">
+              <span>Revenda Est. (R$)</span>
+              <input id="f-resale" type="number" min="0" step="10" placeholder="Auto (mediana)" />
+            </label>
+            <label class="field">
+              <span>Estado / UF (OLX)</span>
+              <input id="f-uf" type="text" maxlength="2" placeholder="Ex: SP, MG, RJ" />
+            </label>
+            <label class="field field-wide">
+              <span>Palavras Negativas Extras (vírgula)</span>
+              <input id="f-exclude" type="text" placeholder="Ex: usado, pcyes, afox, single fan" />
+            </label>
+          </div>
+
+          <div class="search-options-row">
+            <label class="check">
+              <input id="f-only-parts" type="checkbox" checked />
+              <span>Só peça avulsa (oculta PC Gamer completo, Notebooks e acessórios)</span>
+            </label>
+            <div class="sources-checks" id="source-checks">
+              <label class="check"><input type="checkbox" value="kabum" checked /> KaBuM!</label>
+              <label class="check"><input type="checkbox" value="buscape" checked /> Buscapé</label>
+              <label class="check"><input type="checkbox" value="zoom" checked /> Zoom</label>
+              <label class="check"><input type="checkbox" value="waz" checked /> WAZ</label>
+              <label class="check"><input type="checkbox" value="gatry" checked /> Gatry</label>
+            </div>
+            <button id="btn-promote-watchlist" type="button" class="btn btn-accent btn-sm">⭐ Criar Monitor desta Busca</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Quick Links Bar (OLX, Facebook Marketplace, ML, Shopee, Keepa, Pichau, Terabyte) -->
+      <div id="quick-links-box" class="card hidden">
+        <div class="card-header-inline">
+          <h3>🚀 Radar Direto em 1 Clique (já filtrado com seu preço e ordenado)</h3>
+          <span class="muted">Abre OLX, Facebook Marketplace, ML, Shopee e Keepa com seus filtros aplicados</span>
+        </div>
+        <div id="quick-links-list" class="quick-links"></div>
+      </div>
+
+      <!-- KPI Summary -->
+      <div id="search-stats" class="stats-grid hidden"></div>
+
+      <!-- Source Health + Sort -->
+      <div id="results-toolbar" class="toolbar hidden">
+        <div id="source-pills" class="source-pills"></div>
+        <div class="toolbar-right">
+          <label class="inline-select">
+            Ordenar:
+            <select id="sort-select">
+              <option value="price_asc">Menor Preço</option>
+              <option value="profit_desc">Maior Lucro Est.</option>
+              <option value="margin_desc">Maior Margem (%)</option>
+              <option value="price_desc">Maior Preço</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <!-- Local Price History Chart for current search -->
+      <div id="search-history-card" class="card hidden">
+        <div class="card-header-inline">
+          <h3>📈 Histórico Local de Preços desta Busca</h3>
+          <span id="search-history-meta" class="muted"></span>
+        </div>
+        <div id="search-history-chart" class="chart-box"></div>
+      </div>
+
+      <!-- Results Grid -->
+      <div id="search-loading" class="loading-box hidden">
+        <div class="spinner"></div>
+        <p>Consultando KaBuM!, Buscapé, Zoom, WAZ e Gatry em paralelo e filtrando ruídos...</p>
+      </div>
+      <div id="results-list" class="results-grid">
+        <div class="empty-state">
+          <h3>Pronto para garimpar hardware 🖥️</h3>
+          <p>Digite uma peça acima (ou clique num atalho como <b>RTX 4060</b> ou <b>Ryzen 5 5600</b>) para comparar preços reais sem PC completo ou acessórios poluindo a lista.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: MONITOR AUTOMÁTICO ==================== -->
+    <section id="tab-monitor" class="panel">
+      <div class="card">
+        <div class="card-header-inline">
+          <h2 id="wl-form-title">➕ Novo Item no Monitor Automático</h2>
+          <button id="btn-wl-cancel-edit" type="button" class="btn btn-ghost btn-sm hidden">Cancelar edição</button>
+        </div>
+        <form id="wl-form" class="wl-form">
+          <input id="wl-id" type="hidden" />
+          <div class="filters-grid">
+            <label class="field">
+              <span>Nome do Alerta</span>
+              <input id="wl-name" type="text" placeholder="Ex.: RTX 4060 8GB" required />
+            </label>
+            <label class="field">
+              <span>Termo de Busca</span>
+              <input id="wl-query" type="text" placeholder="Ex.: rtx 4060" required />
+            </label>
+            <label class="field">
+              <span>Preço Mín. (R$)</span>
+              <input id="wl-min" type="number" min="0" step="10" value="0" />
+            </label>
+            <label class="field">
+              <span>Teto p/ Alertar (R$) *</span>
+              <input id="wl-max" type="number" min="1" step="10" placeholder="Ex.: 1900" required />
+            </label>
+            <label class="field">
+              <span>Revenda Est. (R$)</span>
+              <input id="wl-resale" type="number" min="0" step="10" placeholder="Ex.: 2350" />
+            </label>
+            <label class="field">
+              <span>Checar a cada (min)</span>
+              <input id="wl-interval" type="number" min="5" max="720" value="15" />
+            </label>
+            <label class="field">
+              <span>UF (OLX)</span>
+              <input id="wl-uf" type="text" maxlength="2" placeholder="SP" />
+            </label>
+            <label class="field field-wide">
+              <span>Palavras Negativas Extras</span>
+              <input id="wl-exclude" type="text" placeholder="Ex.: notebook, pc gamer, defeito" />
+            </label>
+          </div>
+          <div class="search-options-row">
+            <label class="check"><input id="wl-only-parts" type="checkbox" checked /> Só peça avulsa</label>
+            <label class="check"><input id="wl-enabled" type="checkbox" checked /> Ativar monitoramento imediatamente</label>
+            <button type="submit" class="btn btn-primary">Salvar Monitor</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="section-head">
+        <h2>📋 Peças Monitoradas</h2>
+        <span class="muted">Itens ativos rodam automaticamente em segundo plano enquanto este servidor estiver aberto.</span>
+      </div>
+      <div id="watchlists-list" class="watchlists-grid"></div>
+    </section>
+
+    <!-- ==================== TAB 3: ALERTAS & PROMOS ==================== -->
+    <section id="tab-alerts" class="panel">
+      <div class="subtabs">
+        <button class="subtab active" data-subtab="sub-alerts">🔔 Alertas do Monitor</button>
+        <button class="subtab" data-subtab="sub-feed">🔥 Feed Promos Hardware (Gatry)</button>
+        <button class="subtab" data-subtab="sub-saved">💾 Achados Salvos</button>
+      </div>
+
+      <div id="sub-alerts" class="subpanel active">
+        <div class="card-header-inline">
+          <h2>Últimas Oportunidades Detectadas</h2>
+          <div class="btn-group">
+            <button id="btn-mark-read" class="btn btn-ghost btn-sm">Marcar como lidos</button>
+            <button id="btn-clear-alerts" class="btn btn-danger btn-sm">Limpar tudo</button>
+          </div>
+        </div>
+        <div id="alerts-list" class="alerts-list"></div>
+      </div>
+
+      <div id="sub-feed" class="subpanel">
+        <div class="card-header-inline">
+          <h2>🔥 Promoções Recentes da Comunidade (ML, Amazon, Shopee, KaBuM, Pichau, Terabyte)</h2>
+          <div class="btn-group">
+            <label class="check"><input id="feed-only-hw" type="checkbox" checked /> Só Hardware / Tech</label>
+            <button id="btn-reload-feed" class="btn btn-primary btn-sm">↻ Atualizar Feed</button>
+          </div>
+        </div>
+        <div id="feed-list" class="feed-list"></div>
+      </div>
+
+      <div id="sub-saved" class="subpanel">
+        <div class="card-header-inline">
+          <h2>💾 Achados Salvos (do Buscador e da Extensão OLX/Facebook)</h2>
+          <button id="btn-reload-saved" class="btn btn-ghost btn-sm">↻ Atualizar</button>
+        </div>
+        <div id="saved-list" class="alerts-list"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: HISTÓRICO & EXTENSÃO ==================== -->
+    <section id="tab-history" class="panel">
+      <div class="two-col">
+        <div class="card">
+          <h2>📊 Histórico Local de Preços (Estilo Keepa Multi-Loja)</h2>
+          <p class="muted">Cada busca ou checagem do monitor grava o menor preço e a mediana no seu banco SQLite local. Clique em uma peça para ver a evolução:</p>
+          <div id="tracked-queries-list" class="tracked-list"></div>
+          <div id="history-detail-box" class="hidden" style="margin-top:16px;">
+            <h3 id="history-detail-title"></h3>
+            <div id="history-detail-chart" class="chart-box"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>🧩 Extensão para Firefox (e Chrome/Edge) — OLX, Facebook, ML e Shopee</h2>
+          <p>Para evitar bloqueios de conta no Facebook e na OLX, o Radar inclui uma <b>extensão ultraleve</b> pronta para <b>Firefox</b> (pasta <code>extensao-firefox/</code>) e Chrome/Edge (<code>extensao-chrome/</code>).</p>
+          <p><b>Como carregar no Firefox:</b></p>
+          <ol class="steps-list">
+            <li>No Firefox, abra <code>about:debugging#/runtime/this-firefox</code> na barra de endereços.</li>
+            <li>Clique em <b>Carregar extensão temporária...</b> (<i>Load Temporary Add-on</i>).</li>
+            <li>Abra a pasta <code>extensao-firefox</code> dentro de <code>radar-hardware</code> e selecione o arquivo <code>manifest.json</code>.</li>
+            <li>Pronto! Ao navegar na <b>OLX</b>, <b>Facebook Marketplace</b>, <b>Mercado Livre</b> ou <b>Shopee</b>, a extensão:
+              <ul>
+                <li>Risca automaticamente anúncios de sucata/defeito/caixa;</li>
+                <li>Destaca em <b>verde</b> ofertas abaixo da referência do seu Radar local;</li>
+                <li>Adiciona um botão <b>⚡ Salvar no Radar</b> em cada anúncio (envia pro painel e Telegram)!</li>
+              </ul>
+            </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: TELEGRAM & FILTROS ==================== -->
+    <section id="tab-settings" class="panel">
+      <div class="two-col">
+        <div class="card">
+          <h2>✈️ Configurar Alertas Grátis no Telegram</h2>
+          <ol class="steps-list">
+            <li>No Telegram, procure por <b>@BotFather</b> e envie <code>/newbot</code>.</li>
+            <li>Escolha um nome (ex.: <i>Meu Radar Hardware</i>) e um username terminado em <code>bot</code>.</li>
+            <li>Copie o <b>Token</b> que o BotFather enviar e cole abaixo.</li>
+            <li>Abra o link do seu novo bot no Telegram e clique em <b>Iniciar (/start)</b>.</li>
+            <li>Volte aqui e clique em <b>Detectar Chat ID Automaticamente</b> e depois em <b>Testar Envio</b>!</li>
+          </ol>
+
+          <form id="settings-form" class="settings-form">
+            <label class="check">
+              <input id="set-tg-enabled" type="checkbox" />
+              <span><b>Ativar envio de alertas no Telegram</b></span>
+            </label>
+            <label class="field">
+              <span>Token do Bot (@BotFather)</span>
+              <input id="set-tg-token" type="password" placeholder="123456789:ABCdefGHI..." autocomplete="off" />
+            </label>
+            <div class="inline-row">
+              <label class="field" style="flex:1;">
+                <span>Chat ID</span>
+                <input id="set-tg-chat" type="text" placeholder="Ex.: 987654321" />
+              </label>
+              <button id="btn-detect-chat" type="button" class="btn btn-ghost">🔍 Detectar Chat ID</button>
+            </div>
+            <div class="btn-group">
+              <button type="submit" class="btn btn-primary">💾 Salvar Configurações</button>
+              <button id="btn-test-tg" type="button" class="btn btn-accent">✈️ Enviar Mensagem de Teste</button>
+            </div>
+            <div id="tg-feedback" class="feedback hidden"></div>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>🛡️ Filtros Globais Anti-Lixo &amp; Região</h2>
+          <p class="muted">Anúncios contendo qualquer uma destas palavras são descartados automaticamente (a menos que você digite a palavra na busca).</p>
+          <div class="settings-form">
+            <label class="field">
+              <span>Estado (UF) padrão para links da OLX</span>
+              <input id="set-default-uf" type="text" maxlength="2" placeholder="Deixe vazio para Brasil inteiro (ou SP, RJ, MG...)" />
+            </label>
+            <label class="field">
+              <span>Palavras Negativas Globais (separadas por vírgula)</span>
+              <textarea id="set-global-exclude" rows="6"></textarea>
+            </label>
+            <button id="btn-save-filters" type="button" class="btn btn-primary">💾 Salvar Filtros</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

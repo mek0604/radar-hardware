@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Radar Hardware BR — Auxiliar OLX, Facebook, ML e Shopee",
+  "version": "1.0.0",
+  "description": "Filtra sucata/defeito, destaca ofertas boas e envia achados em 1 clique para seu Radar Hardware local e Telegram.",
+  "permissions": [],
+  "host_permissions": [
+    "http://127.0.0.1:8765/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.olx.com.br/*",
+        "https://www.facebook.com/marketplace/*",
+        "https://lista.mercadolivre.com.br/*",
+        "https://www.mercadolivre.com.br/*",
+        "https://shopee.com.br/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

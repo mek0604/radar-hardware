@@ -1,0 +1,779 @@
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+const state = {
+  lastSearch: null,
+  watchlists: [],
+  settings: {},
+  monitorPaused: false,
+};
+
+function fmtBRL(v) {
+  const n = Number(v || 0);
+  return n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+
+function fmtDate(ts) {
+  if (!ts) return "Nunca";
+  const d = new Date(ts * 1000);
+  return d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+
+function esc(s) {
+  return String(s || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+let toastTimer = null;
+function toast(msg) {
+  const el = $("#toast");
+  el.textContent = msg;
+  el.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add("hidden"), 3200);
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...opts,
+  });
+  return res.json();
+}
+
+/* ==================== TABS ==================== */
+function switchTab(tabId) {
+  $$(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabId));
+  $$(".panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabId}`));
+  if (tabId === "monitor") loadWatchlists();
+  if (tabId === "alerts") { loadAlerts(); loadFeed(); loadSaved(); }
+  if (tabId === "history") loadTrackedHistory();
+  if (tabId === "settings") loadSettings();
+}
+
+$$(".tab").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
+
+$$(".subtab").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    $$(".subtab").forEach((b) => b.classList.toggle("active", b === btn));
+    $$(".subpanel").forEach((p) => p.classList.toggle("active", p.id === btn.dataset.subtab));
+  });
+});
+
+/* ==================== HEALTH & MONITOR STATUS ==================== */
+async function refreshHealth() {
+  try {
+    const h = await api("/api/health");
+    state.monitorPaused = !!h.monitor_paused;
+    const pill = $("#monitor-pill");
+    const txt = $("#monitor-status-text");
+    const btn = $("#btn-toggle-monitor");
+    if (state.monitorPaused) {
+      pill.classList.add("paused");
+      txt.textContent = "Monitor pausado";
+      btn.textContent = "Retomar";
+    } else {
+      pill.classList.remove("paused");
+      txt.textContent = h.currently_checking ? `Checando: ${h.currently_checking}` : "Monitor ativo";
+      btn.textContent = "Pausar";
+    }
+  } catch (e) {}
+}
+
+$("#btn-toggle-monitor").addEventListener("click", async () => {
+  const next = state.monitorPaused ? "0" : "1";
+  await api("/api/settings", { method: "POST", body: JSON.stringify({ monitor_paused: next }) });
+  toast(next === "1" ? "Monitor automático pausado." : "Monitor automático retomado!");
+  refreshHealth();
+});
+
+/* ==================== SEARCH ==================== */
+async function runSearch(forceRefresh = false) {
+  const q = $("#q-input").value.trim();
+  if (!q) return;
+
+  const sources = $$("#source-checks input:checked").map((i) => i.value);
+  const params = new URLSearchParams({
+    q,
+    min_price: $("#f-min").value || "0",
+    max_price: $("#f-max").value || "0",
+    resale_price: $("#f-resale").value || "0",
+    uf: $("#f-uf").value.trim(),
+    exclude: $("#f-exclude").value.trim(),
+    only_parts: $("#f-only-parts").checked ? "1" : "0",
+    sources: sources.join(","),
+    refresh: forceRefresh ? "1" : "0",
+  });
+
+  $("#search-loading").classList.remove("hidden");
+  $("#results-list").innerHTML = "";
+  $("#btn-search").disabled = true;
+
+  try {
+    const data = await api(`/api/search?${params.toString()}`);
+    if (!data.ok) {
+      toast(data.error || "Erro na busca");
+      return;
+    }
+    state.lastSearch = data;
+    renderSearchResults(data);
+  } catch (err) {
+    toast("Falha ao buscar: " + err.message);
+  } finally {
+    $("#search-loading").classList.add("hidden");
+    $("#btn-search").disabled = false;
+  }
+}
+
+$("#search-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  runSearch(false);
+});
+$("#btn-search-refresh").addEventListener("click", () => runSearch(true));
+$("#sort-select").addEventListener("change", () => {
+  if (state.lastSearch) renderProducts(state.lastSearch.items);
+});
+
+$$(".chip[data-preset]").forEach((ch) => {
+  ch.addEventListener("click", () => {
+    $("#q-input").value = ch.dataset.preset;
+    $("#f-min").value = ch.dataset.min || "";
+    $("#f-resale").value = ch.dataset.resale || "";
+    $("#f-max").value = "";
+    runSearch(false);
+  });
+});
+
+$("#btn-promote-watchlist").addEventListener("click", () => {
+  const q = $("#q-input").value.trim();
+  if (!q) {
+    toast("Digite um termo de busca primeiro.");
+    return;
+  }
+  switchTab("monitor");
+  $("#wl-id").value = "";
+  $("#wl-name").value = q.toUpperCase();
+  $("#wl-query").value = q;
+  $("#wl-min").value = $("#f-min").value || "0";
+  const suggestedMax = $("#f-max").value || (state.lastSearch?.stats?.lowest_price ? Math.round(state.lastSearch.stats.lowest_price * 0.92) : "");
+  const suggestedResale = $("#f-resale").value || (state.lastSearch?.stats?.median_price ? Math.round(state.lastSearch.stats.median_price) : "");
+  $("#wl-max").value = suggestedMax;
+  $("#wl-resale").value = suggestedResale;
+  $("#wl-uf").value = $("#f-uf").value.trim();
+  $("#wl-exclude").value = $("#f-exclude").value.trim();
+  $("#wl-only-parts").checked = $("#f-only-parts").checked;
+  $("#wl-enabled").checked = true;
+  toast("Dados copiados para o Monitor! Ajuste seu teto e clique em Salvar.");
+});
+
+function renderSearchResults(data) {
+  // 1. Quick links (OLX, Facebook, ML, Shopee, Keepa, Pichau, Terabyte)
+  const qlBox = $("#quick-links-box");
+  const qlList = $("#quick-links-list");
+  qlList.innerHTML = (data.quick_links || [])
+    .map(
+      (l) =>
+        `<a class="qlink" href="${esc(l.url)}" target="_blank" rel="noopener">
+          <span class="qdot" style="background:${esc(l.color)}"></span>
+          ${esc(l.name)} ↗
+        </a>`
+    )
+    .join("");
+  qlBox.classList.remove("hidden");
+
+  // 2. KPI Stats
+  const st = data.stats || {};
+  const bestProfit = data.items.length
+    ? Math.max(...data.items.map((x) => Number(x.profit_estimate || 0)))
+    : 0;
+  const statsEl = $("#search-stats");
+  statsEl.innerHTML = `
+    <div class="stat-box">
+      <div class="stat-label">Menor Preço Encontrado</div>
+      <div class="stat-val text-green">${st.lowest_price ? fmtBRL(st.lowest_price) : "—"}</div>
+      <div class="stat-sub">${data.items[0] ? esc(data.items[0].merchant || data.items[0].source) : "Sem resultados"}</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-label">Mediana do Mercado</div>
+      <div class="stat-val">${st.median_price ? fmtBRL(st.median_price) : "—"}</div>
+      <div class="stat-sub">Ref. revenda: ${st.ref_resale ? fmtBRL(st.ref_resale) : "—"}</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-label">Melhor Lucro Bruto Est.</div>
+      <div class="stat-val ${bestProfit > 0 ? "text-green" : ""}">${bestProfit > 0 ? "+" + fmtBRL(bestProfit) : "—"}</div>
+      <div class="stat-sub">Baseado na ref. de revenda</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-label">Filtro Anti-Lixo</div>
+      <div class="stat-val">${st.total_filtered || 0} <span class="muted">válidos</span></div>
+      <div class="stat-sub">${st.rejected_count || 0} ruídos/PCs removidos de ${st.total_raw || 0}</div>
+    </div>
+  `;
+  statsEl.classList.remove("hidden");
+
+  // 3. Source status pills
+  const pills = Object.values(data.source_status || {})
+    .map((s) => {
+      const cls = s.status === "ok" ? "ok" : "err";
+      return `<span class="src-pill ${cls}">${esc(s.name)}: ${s.count} (${s.elapsed_s}s)</span>`;
+    })
+    .join("");
+  $("#source-pills").innerHTML = pills;
+  $("#results-toolbar").classList.remove("hidden");
+
+  // 4. Local Price History chart
+  const histCard = $("#search-history-card");
+  if (data.history && data.history.length >= 2) {
+    const minEver = Math.min(...data.history.map((h) => h.lowest_price));
+    $("#search-history-meta").textContent = `${data.history.length} registros · Menor histórico: ${fmtBRL(minEver)}`;
+    $("#search-history-chart").innerHTML = renderSvgChart(data.history);
+    histCard.classList.remove("hidden");
+  } else {
+    histCard.classList.add("hidden");
+  }
+
+  // 5. Product cards
+  renderProducts(data.items || []);
+}
+
+function renderProducts(items) {
+  const sortMode = $("#sort-select").value;
+  const list = [...items];
+  if (sortMode === "price_asc") list.sort((a, b) => a.price - b.price);
+  else if (sortMode === "price_desc") list.sort((a, b) => b.price - a.price);
+  else if (sortMode === "profit_desc") list.sort((a, b) => b.profit_estimate - a.profit_estimate);
+  else if (sortMode === "margin_desc") list.sort((a, b) => b.margin_pct - a.margin_pct);
+
+  const container = $("#results-list");
+  if (!list.length) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <h3>Nenhuma peça passou nos filtros ativos</h3>
+        <p>Tente remover o teto de preço, desmarcar "Só peça avulsa" ou usar os botões do <b>Radar Direto (OLX, Facebook, ML, Shopee)</b> acima!</p>
+      </div>`;
+    return;
+  }
+
+  container.innerHTML = list
+    .map((it, idx) => {
+      const tierCls = it.deal_tier === "hot" ? "tier-hot" : "";
+      const tierBadge =
+        it.deal_tier === "hot"
+          ? `<span class="badge badge-tier-hot">🔥 ${esc(it.deal_label)}</span>`
+          : it.deal_tier === "good"
+          ? `<span class="badge badge-tier-good">✅ ${esc(it.deal_label)}</span>`
+          : it.deal_tier === "high"
+          ? `<span class="badge badge-tier-high">${esc(it.deal_label)}</span>`
+          : `<span class="badge">${esc(it.deal_label)}</span>`;
+
+      const merchLabel =
+        it.merchant && it.merchant.toLowerCase() !== it.source.toLowerCase()
+          ? `${it.source} · ${it.merchant}`
+          : it.source;
+
+      const extraBadges = (it.badges || []).slice(0, 2).map((b) => `<span class="badge">${esc(b)}</span>`).join("");
+
+      const profitHtml =
+        it.profit_estimate > 0
+          ? `<div class="profit-box">
+               <div class="profit-val text-green">+${fmtBRL(it.profit_estimate)}</div>
+               <div class="price-sub">Margem ~${it.margin_pct}%</div>
+             </div>`
+          : it.profit_estimate < 0
+          ? `<div class="profit-box">
+               <div class="profit-val text-red">${fmtBRL(it.profit_estimate)}</div>
+               <div class="price-sub">Acima da ref.</div>
+             </div>`
+          : "";
+
+      const cardSub =
+        it.card_price && it.card_price > it.price
+          ? `À vista PIX · Parcelado ${fmtBRL(it.card_price)}`
+          : it.old_price && it.old_price > it.price
+          ? `De ${fmtBRL(it.old_price)}`
+          : "Menor preço listado";
+
+      const thumb = it.image
+        ? `<img class="prod-thumb" src="${esc(it.image)}" alt="" loading="lazy" onerror="this.style.display='none'" />`
+        : `<div class="prod-thumb-empty">🖥️</div>`;
+
+      return `
+        <article class="prod-card ${tierCls}">
+          <div class="prod-top">
+            ${thumb}
+            <div style="flex:1;min-width:0;">
+              <div class="prod-title" title="${esc(it.title)}">${esc(it.title)}</div>
+              <div class="prod-badges">
+                ${tierBadge}
+                <span class="badge">🏪 ${esc(merchLabel)}</span>
+                ${extraBadges}
+              </div>
+            </div>
+          </div>
+          <div class="prod-pricing">
+            <div>
+              <div class="price-main">${fmtBRL(it.price)}</div>
+              <div class="price-sub">${esc(cardSub)}</div>
+            </div>
+            ${profitHtml}
+          </div>
+          <div class="prod-actions">
+            <a class="btn btn-primary btn-sm" href="${esc(it.url)}" target="_blank" rel="noopener">Abrir Oferta ↗</a>
+            <a class="btn btn-ghost btn-sm" href="${esc(it.keepa_url)}" target="_blank" rel="noopener" title="Ver histórico no Keepa BR">📊 Keepa</a>
+            <button class="btn btn-ghost btn-sm" data-save-idx="${idx}" title="Salvar nos meus achados">💾 Salvar</button>
+          </div>
+        </article>`;
+    })
+    .join("");
+
+  container.querySelectorAll("[data-save-idx]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const it = list[Number(btn.dataset.saveIdx)];
+      await api("/api/saved", {
+        method: "POST",
+        body: JSON.stringify({
+          title: it.title,
+          price: it.price,
+          resale_price: it.ref_resale || 0,
+          source: it.source,
+          merchant: it.merchant || "",
+          url: it.url,
+          image: it.image || "",
+        }),
+      });
+      toast("Achado salvo!");
+    });
+  });
+}
+
+/* ==================== SVG PRICE CHART ==================== */
+function renderSvgChart(points) {
+  if (!points || points.length < 2) return `<p class="muted">Aguardando mais coletas para desenhar o gráfico.</p>`;
+  const w = 680, h = 150, padL = 62, padR = 16, padT = 16, padB = 26;
+  const prices = points.map((p) => Number(p.lowest_price));
+  const minP = Math.min(...prices);
+  const maxP = Math.max(...prices);
+  const span = Math.max(10, maxP - minP);
+
+  const coords = points.map((p, i) => {
+    const x = padL + (i / (points.length - 1)) * (w - padL - padR);
+    const y = padT + (1 - (Number(p.lowest_price) - minP) / span) * (h - padT - padB);
+    return { x, y, p };
+  });
+
+  const line = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
+  const dots = coords
+    .map(
+      (c) =>
+        `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="4" fill="#34d399">
+          <title>${fmtDate(c.p.recorded_at)} — ${fmtBRL(c.p.lowest_price)} (${esc(c.p.best_source)})</title>
+        </circle>`
+    )
+    .join("");
+
+  return `
+    <svg viewBox="0 0 ${w} ${h}" width="100%" height="150" style="max-width:${w}px;display:block;">
+      <line x1="${padL}" y1="${padT}" x2="${w - padR}" y2="${padT}" stroke="#1f2937" stroke-dasharray="3" />
+      <line x1="${padL}" y1="${h - padB}" x2="${w - padR}" y2="${h - padB}" stroke="#1f2937" />
+      <text x="4" y="${padT + 4}" fill="#8fa0bc" font-size="11">${fmtBRL(maxP)}</text>
+      <text x="4" y="${h - padB}" fill="#34d399" font-size="11">${fmtBRL(minP)}</text>
+      <text x="${padL}" y="${h - 6}" fill="#64748b" font-size="10">${fmtDate(points[0].recorded_at)}</text>
+      <text x="${w - padR - 80}" y="${h - 6}" fill="#64748b" font-size="10">${fmtDate(points[points.length - 1].recorded_at)}</text>
+      <polyline fill="none" stroke="#3b82f6" stroke-width="2.5" points="${line}" />
+      ${dots}
+    </svg>`;
+}
+
+/* ==================== WATCHLISTS (MONITOR) ==================== */
+async function loadWatchlists() {
+  const data = await api("/api/watchlists");
+  state.watchlists = data.watchlists || [];
+  const activeCount = state.watchlists.filter((w) => w.enabled).length;
+  $("#badge-watchlists").textContent = activeCount;
+  renderWatchlists();
+}
+
+function resetWlForm() {
+  $("#wl-id").value = "";
+  $("#wl-form").reset();
+  $("#wl-interval").value = 15;
+  $("#wl-only-parts").checked = true;
+  $("#wl-enabled").checked = true;
+  $("#wl-form-title").textContent = "➕ Novo Item no Monitor Automático";
+  $("#btn-wl-cancel-edit").classList.add("hidden");
+}
+
+$("#btn-wl-cancel-edit").addEventListener("click", resetWlForm);
+
+$("#wl-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const wid = $("#wl-id").value;
+  const payload = {
+    name: $("#wl-name").value.trim(),
+    query: $("#wl-query").value.trim(),
+    min_price: Number($("#wl-min").value || 0),
+    max_price: Number($("#wl-max").value || 0),
+    resale_price: Number($("#wl-resale").value || 0),
+    interval_minutes: Number($("#wl-interval").value || 15),
+    uf: $("#wl-uf").value.trim(),
+    exclude_words: $("#wl-exclude").value.trim(),
+    only_parts: $("#wl-only-parts").checked,
+    enabled: $("#wl-enabled").checked,
+  };
+  if (wid) {
+    await api(`/api/watchlists/${wid}`, { method: "PUT", body: JSON.stringify(payload) });
+    toast("Monitor atualizado!");
+  } else {
+    await api("/api/watchlists", { method: "POST", body: JSON.stringify(payload) });
+    toast("Peça adicionada ao Monitor!");
+  }
+  resetWlForm();
+  loadWatchlists();
+});
+
+function renderWatchlists() {
+  const el = $("#watchlists-list");
+  if (!state.watchlists.length) {
+    el.innerHTML = `<div class="empty-state"><h3>Nenhuma peça monitorada ainda</h3><p>Cadastre acima a peça que você quer garimpar com seu preço máximo de compra.</p></div>`;
+    return;
+  }
+  el.innerHTML = state.watchlists
+    .map((w) => {
+      const targetProfit = w.resale_price > w.max_price ? w.resale_price - w.max_price : 0;
+      const qEnc = encodeURIComponent(w.query);
+      const ufPart = w.uf ? `estado-${w.uf.toLowerCase()}` : "brasil";
+      const olxUrl = `https://www.olx.com.br/${ufPart}?q=${qEnc}&sf=1${w.min_price ? `&ps=${Math.round(w.min_price)}` : ""}${w.max_price ? `&pe=${Math.round(w.max_price)}` : ""}`;
+      const fbUrl = `https://www.facebook.com/marketplace/search/?query=${qEnc}&sortBy=creation_time_descend${w.min_price ? `&minPrice=${Math.round(w.min_price)}` : ""}${w.max_price ? `&maxPrice=${Math.round(w.max_price)}` : ""}`;
+      const keepaUrl = `https://keepa.com/#!search/12-${qEnc}`;
+
+      return `
+        <div class="wl-card ${w.enabled ? "" : "disabled"}">
+          <div class="wl-head">
+            <div>
+              <div class="wl-title">${esc(w.name)}</div>
+              <div class="muted">Busca: <code>${esc(w.query)}</code> · a cada ${w.interval_minutes} min</div>
+            </div>
+            <span class="badge ${w.enabled ? "badge-tier-hot" : ""}">${w.enabled ? "● Ativo" : "Pausado"}</span>
+          </div>
+          <div class="wl-meta">
+            <div><span>Teto Compra</span><strong>${fmtBRL(w.max_price)}</strong></div>
+            <div><span>Revenda Est.</span><strong>${w.resale_price ? fmtBRL(w.resale_price) : "—"}</strong></div>
+            <div><span>Últ. Menor</span><strong class="${w.last_lowest_price && w.last_lowest_price <= w.max_price ? "text-green" : ""}">${w.last_lowest_price ? fmtBRL(w.last_lowest_price) : "—"}</strong></div>
+          </div>
+          <div class="muted">
+            Última checagem: ${fmtDate(w.last_checked_at)}
+            ${targetProfit > 0 ? ` · Lucro alvo: <b class="text-green">+${fmtBRL(targetProfit)}</b>` : ""}
+          </div>
+          <div class="btn-group">
+            <button class="btn btn-primary btn-sm" data-wl-check="${w.id}">⚡ Checar Agora</button>
+            <button class="btn btn-ghost btn-sm" data-wl-toggle="${w.id}">${w.enabled ? "Pausar" : "Ativar"}</button>
+            <button class="btn btn-ghost btn-sm" data-wl-edit="${w.id}">Editar</button>
+            <button class="btn btn-danger btn-sm" data-wl-del="${w.id}">Excluir</button>
+          </div>
+          <div class="btn-group">
+            <a class="qlink" href="${olxUrl}" target="_blank" rel="noopener">OLX ↗</a>
+            <a class="qlink" href="${fbUrl}" target="_blank" rel="noopener">Facebook ↗</a>
+            <a class="qlink" href="${keepaUrl}" target="_blank" rel="noopener">Keepa ↗</a>
+          </div>
+        </div>`;
+    })
+    .join("");
+
+  el.querySelectorAll("[data-wl-check]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.wlCheck;
+      btn.disabled = true;
+      btn.textContent = "Checando...";
+      try {
+        const res = await api(`/api/watchlists/${id}/check`, { method: "POST" });
+        if (res.ok) {
+          toast(`Checado! Menor: ${res.lowest_price ? fmtBRL(res.lowest_price) : "—"} · ${res.deals_in_target} no teto · ${res.new_alerts} novos alertas`);
+          loadWatchlists();
+          loadAlerts();
+        } else {
+          toast(res.error || "Erro ao checar");
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "⚡ Checar Agora";
+      }
+    });
+  });
+
+  el.querySelectorAll("[data-wl-toggle]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const wl = state.watchlists.find((x) => String(x.id) === btn.dataset.wlToggle);
+      if (!wl) return;
+      await api(`/api/watchlists/${wl.id}`, {
+        method: "PUT",
+        body: JSON.stringify({ enabled: !wl.enabled }),
+      });
+      loadWatchlists();
+    });
+  });
+
+  el.querySelectorAll("[data-wl-edit]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const wl = state.watchlists.find((x) => String(x.id) === btn.dataset.wlEdit);
+      if (!wl) return;
+      $("#wl-id").value = wl.id;
+      $("#wl-name").value = wl.name;
+      $("#wl-query").value = wl.query;
+      $("#wl-min").value = wl.min_price;
+      $("#wl-max").value = wl.max_price;
+      $("#wl-resale").value = wl.resale_price;
+      $("#wl-interval").value = wl.interval_minutes;
+      $("#wl-uf").value = wl.uf || "";
+      $("#wl-exclude").value = wl.exclude_words || "";
+      $("#wl-only-parts").checked = !!wl.only_parts;
+      $("#wl-enabled").checked = !!wl.enabled;
+      $("#wl-form-title").textContent = `✏️ Editando: ${wl.name}`;
+      $("#btn-wl-cancel-edit").classList.remove("hidden");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  });
+
+  el.querySelectorAll("[data-wl-del]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!confirm("Excluir este monitor?")) return;
+      await api(`/api/watchlists/${btn.dataset.wlDel}`, { method: "DELETE" });
+      toast("Monitor removido.");
+      loadWatchlists();
+    });
+  });
+}
+
+/* ==================== ALERTS, FEED & SAVED ==================== */
+async function loadAlerts() {
+  const data = await api("/api/alerts");
+  const alerts = data.alerts || [];
+  const unread = data.unread || 0;
+  const badge = $("#badge-alerts");
+  badge.textContent = unread;
+  badge.classList.toggle("hidden", unread === 0);
+
+  const el = $("#alerts-list");
+  if (!alerts.length) {
+    el.innerHTML = `<div class="empty-state"><h3>Nenhum alerta ainda</h3><p>Ative um item no <b>Monitor Automático</b> (ou clique em "Checar Agora") para detectar oportunidades abaixo do seu teto.</p></div>`;
+    return;
+  }
+  el.innerHTML = alerts
+    .map(
+      (a) => `
+      <div class="alert-row ${a.is_read ? "" : "unread"}">
+        <div class="alert-info">
+          <div class="prod-badges" style="margin-bottom:4px;">
+            <span class="badge badge-tier-hot">${a.alert_type === "price_drop" ? "📉 Queda de Preço" : "🔥 Oportunidade"}</span>
+            <span class="badge">${esc(a.watchlist_name)}</span>
+            <span class="badge">🏪 ${esc(a.merchant || a.source)}</span>
+            ${a.telegram_sent ? `<span class="badge">✈️ Enviado Telegram</span>` : ""}
+          </div>
+          <div class="alert-title">${esc(a.title)}</div>
+          <div class="muted">${fmtDate(a.created_at)}</div>
+        </div>
+        <div class="alert-right">
+          <div style="text-align:right;">
+            <div class="price-main">${fmtBRL(a.price)}</div>
+            ${a.profit_estimate > 0 ? `<div class="text-green" style="font-size:0.82rem;font-weight:700;">Lucro +${fmtBRL(a.profit_estimate)} (${a.margin_pct}%)</div>` : ""}
+          </div>
+          <a class="btn btn-primary btn-sm" href="${esc(a.url)}" target="_blank" rel="noopener">Abrir ↗</a>
+        </div>
+      </div>`
+    )
+    .join("");
+}
+
+$("#btn-mark-read").addEventListener("click", async () => {
+  await api("/api/alerts/read", { method: "POST" });
+  loadAlerts();
+});
+
+$("#btn-clear-alerts").addEventListener("click", async () => {
+  if (!confirm("Limpar histórico de alertas?")) return;
+  await api("/api/alerts/clear", { method: "POST" });
+  loadAlerts();
+});
+
+async function loadFeed() {
+  const onlyHw = $("#feed-only-hw").checked ? "1" : "0";
+  const el = $("#feed-list");
+  el.innerHTML = `<p class="muted">Carregando promoções recentes do Gatry...</p>`;
+  try {
+    const data = await api(`/api/feed?only_hw=${onlyHw}`);
+    const items = data.items || [];
+    if (!items.length) {
+      el.innerHTML = `<div class="empty-state"><p>Nenhuma promo de hardware nas últimas postagens do Gatry. Desmarque "Só Hardware" para ver todas as promos recentes.</p></div>`;
+      return;
+    }
+    el.innerHTML = items
+      .map(
+        (it) => `
+        <div class="alert-row">
+          <div class="alert-info">
+            <div class="alert-title">${esc(it.title)}</div>
+            <div class="muted">🏪 ${esc(it.merchant)} · Gatry Comunidade</div>
+          </div>
+          <div class="alert-right">
+            <div class="price-main text-green">${fmtBRL(it.price)}</div>
+            <a class="btn btn-primary btn-sm" href="${esc(it.url)}" target="_blank" rel="noopener">Ver Promo ↗</a>
+          </div>
+        </div>`
+      )
+      .join("");
+  } catch (e) {
+    el.innerHTML = `<p class="muted">Não foi possível carregar o feed agora.</p>`;
+  }
+}
+$("#btn-reload-feed").addEventListener("click", loadFeed);
+$("#feed-only-hw").addEventListener("change", loadFeed);
+
+async function loadSaved() {
+  const data = await api("/api/saved");
+  const deals = data.deals || [];
+  const el = $("#saved-list");
+  if (!deals.length) {
+    el.innerHTML = `<div class="empty-state"><p>Nenhum achado salvo ainda. Clique em <b>💾 Salvar</b> em qualquer resultado do buscador ou use a extensão na OLX/Facebook.</p></div>`;
+    return;
+  }
+  el.innerHTML = deals
+    .map(
+      (d) => `
+      <div class="alert-row">
+        <div class="alert-info">
+          <div class="alert-title">${esc(d.title)}</div>
+          <div class="muted">🏪 ${esc(d.merchant || d.source)} · ${fmtDate(d.created_at)} ${d.notes ? "· " + esc(d.notes) : ""}</div>
+        </div>
+        <div class="alert-right">
+          <div class="price-main">${fmtBRL(d.price)}</div>
+          <a class="btn btn-primary btn-sm" href="${esc(d.url)}" target="_blank" rel="noopener">Abrir ↗</a>
+          <button class="btn btn-danger btn-sm" data-del-saved="${d.id}">Excluir</button>
+        </div>
+      </div>`
+    )
+    .join("");
+  el.querySelectorAll("[data-del-saved]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      await api(`/api/saved/${btn.dataset.delSaved}`, { method: "DELETE" });
+      loadSaved();
+    });
+  });
+}
+$("#btn-reload-saved").addEventListener("click", loadSaved);
+
+/* ==================== HISTORY ==================== */
+async function loadTrackedHistory() {
+  const data = await api("/api/history");
+  const list = data.tracked || [];
+  const el = $("#tracked-queries-list");
+  if (!list.length) {
+    el.innerHTML = `<p class="muted">Faça algumas buscas no Buscador Manual para começar a gravar seu histórico local de preços.</p>`;
+    return;
+  }
+  el.innerHTML = list
+    .map(
+      (t) => `
+      <div class="tracked-item" data-hq="${esc(t.query_norm)}">
+        <div>
+          <strong>${esc(t.query_norm)}</strong>
+          <div class="muted">${t.samples} coleta(s) · Última: ${fmtDate(t.last_seen)}</div>
+        </div>
+        <div style="text-align:right;">
+          <div class="text-green"><b>Mín: ${fmtBRL(t.min_ever)}</b></div>
+          <div class="muted">Máx: ${fmtBRL(t.max_ever)}</div>
+        </div>
+      </div>`
+    )
+    .join("");
+
+  el.querySelectorAll("[data-hq]").forEach((item) => {
+    item.addEventListener("click", async () => {
+      const q = item.dataset.hq;
+      const res = await api(`/api/history?q=${encodeURIComponent(q)}`);
+      $("#history-detail-title").textContent = `Evolução: ${q}`;
+      $("#history-detail-chart").innerHTML = renderSvgChart(res.history || []);
+      $("#history-detail-box").classList.remove("hidden");
+    });
+  });
+}
+
+/* ==================== SETTINGS & TELEGRAM ==================== */
+async function loadSettings() {
+  const data = await api("/api/settings");
+  const s = data.settings || {};
+  state.settings = s;
+  $("#set-tg-enabled").checked = s.telegram_enabled === "1";
+  $("#set-tg-token").value = s.telegram_bot_token || "";
+  $("#set-tg-chat").value = s.telegram_chat_id || "";
+  $("#set-default-uf").value = s.default_uf || "";
+  $("#set-global-exclude").value = s.global_exclude_words || "";
+  if (s.default_uf && !$("#f-uf").value) $("#f-uf").value = s.default_uf;
+}
+
+function showTgFeedback(ok, msg) {
+  const fb = $("#tg-feedback");
+  fb.textContent = msg;
+  fb.className = `feedback ${ok ? "ok" : "err"}`;
+  fb.classList.remove("hidden");
+}
+
+$("#settings-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  await api("/api/settings", {
+    method: "POST",
+    body: JSON.stringify({
+      telegram_enabled: $("#set-tg-enabled").checked ? "1" : "0",
+      telegram_bot_token: $("#set-tg-token").value.trim(),
+      telegram_chat_id: $("#set-tg-chat").value.trim(),
+    }),
+  });
+  showTgFeedback(true, "Configurações do Telegram salvas!");
+  toast("Telegram salvo!");
+});
+
+$("#btn-detect-chat").addEventListener("click", async () => {
+  const token = $("#set-tg-token").value.trim();
+  const res = await api("/api/telegram/detect", {
+    method: "POST",
+    body: JSON.stringify({ bot_token: token }),
+  });
+  if (res.ok && res.chat_id) {
+    $("#set-tg-chat").value = res.chat_id;
+    showTgFeedback(true, res.message);
+  } else {
+    showTgFeedback(false, res.message || "Não foi possível detectar o Chat ID.");
+  }
+});
+
+$("#btn-test-tg").addEventListener("click", async () => {
+  const res = await api("/api/telegram/test", {
+    method: "POST",
+    body: JSON.stringify({
+      bot_token: $("#set-tg-token").value.trim(),
+      chat_id: $("#set-tg-chat").value.trim(),
+    }),
+  });
+  showTgFeedback(res.ok, res.message || (res.ok ? "Enviado!" : "Falha no envio."));
+});
+
+$("#btn-save-filters").addEventListener("click", async () => {
+  await api("/api/settings", {
+    method: "POST",
+    body: JSON.stringify({
+      default_uf: $("#set-default-uf").value.trim().toUpperCase(),
+      global_exclude_words: $("#set-global-exclude").value.trim(),
+    }),
+  });
+  toast("Filtros globais salvos!");
+});
+
+/* ==================== INIT ==================== */
+(async function init() {
+  await Promise.all([refreshHealth(), loadWatchlists(), loadAlerts(), loadSettings()]);
+  setInterval(() => {
+    refreshHealth();
+    loadAlerts();
+  }, 30000);
+})();

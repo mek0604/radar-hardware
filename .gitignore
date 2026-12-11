@@ -1,0 +1,17 @@
+# Banco de dados local (CONTÉM SEU TOKEN DO TELEGRAM E MONITORES PESSOAIS - NUNCA SUBIR!)
+radar_hardware.db
+*.db
+*.db-wal
+*.db-shm
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+
+# Arquivos locais / sistema
+.env
+.DS_Store
+Thumbs.db
