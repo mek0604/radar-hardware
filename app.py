@@ -17,6 +17,7 @@ from monitor import (
     build_telegram_alert_text,
     detect_telegram_chat_id,
     monitor_service,
+    notify_user_channels,
     run_coupons_check,
     run_watchlist_check,
     send_telegram_message,
@@ -386,6 +387,40 @@ class RadarHandler(BaseHTTPRequestHandler):
                 "🚀 <b>Radar Hardware BR conectado!</b>\nSeus alertas de peças de PC e oportunidades de revenda vão chegar aqui automaticamente.",
             )
             self._send_json({"ok": ok, "message": msg})
+            return
+
+        if path == "/api/webhook/keepa":
+            import html as _html
+            settings = db.get_all_settings()
+            name = str(body.get("name") or "Keepa Warehouse Deals").strip()
+            uri = str(body.get("uri") or "https://keepa.com/#!deals").strip()
+            raw_text = str(body.get("text") or body.get("sieve_data") or body.get("message") or "").strip()
+            lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
+            summary = "\n".join(f"• {ln[:110]}" for ln in lines[:6]) if lines else "Nova alteração detectada na página do Keepa!"
+            first_title = lines[0][:140] if lines else f"Novo saldo em {name}"
+
+            html_msg = (
+                f"⚡ <b>NOVO SALDO NO KEEPA (AMAZON QUASE NOVO)!</b>\n"
+                f"📡 <b>Monitor:</b> {_html.escape(name)}\n\n"
+                f"{_html.escape(summary)}\n\n"
+                f"🔗 <a href=\"{_html.escape(uri)}\">Abrir Keepa Agora</a>"
+            )
+            sent_tg, _ = notify_user_channels(settings, html_msg)
+            if not body.get("dry_run"):
+                db.add_alert(
+                    {
+                        "watchlist_id": None,
+                        "watchlist_name": name,
+                        "title": first_title,
+                        "price": 0,
+                        "source": "Keepa (Distill)",
+                        "merchant": "Amazon Quase Novo",
+                        "url": uri,
+                        "alert_type": "keepa_warehouse",
+                        "telegram_sent": sent_tg,
+                    }
+                )
+            self._send_json({"ok": True, "telegram_sent": sent_tg, "title": first_title})
             return
 
         self._send_json({"ok": False, "error": "Rota não encontrada"}, 404)

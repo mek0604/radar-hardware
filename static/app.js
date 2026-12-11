@@ -836,7 +836,7 @@ async function loadAlerts() {
       <div class="alert-row ${a.is_read ? "" : "unread"}">
         <div class="alert-info">
           <div class="prod-badges" style="margin-bottom:4px;">
-            <span class="badge badge-tier-hot">${a.alert_type === "price_drop" ? "📉 Queda de Preço" : a.alert_type === "telegram_match" ? "📡 Promo Canal Telegram" : "🔥 Oportunidade"}</span>
+            <span class="badge badge-tier-hot">${a.alert_type === "price_drop" ? "📉 Queda de Preço" : a.alert_type === "telegram_match" ? "📡 Promo Canal Telegram" : a.alert_type === "keepa_warehouse" ? "♻️ Keepa Warehouse" : "🔥 Oportunidade"}</span>
             <span class="badge">${esc(a.watchlist_name)}</span>
             <span class="badge">🏪 ${esc(a.merchant || a.source)}</span>
             ${a.telegram_sent ? `<span class="badge">✈️ Enviado Telegram</span>` : ""}
@@ -846,7 +846,7 @@ async function loadAlerts() {
         </div>
         <div class="alert-right">
           <div style="text-align:right;">
-            <div class="price-main">${fmtBRL(a.price)}</div>
+            ${a.price > 0 ? `<div class="price-main">${fmtBRL(a.price)}</div>` : `<div class="badge badge-tier-hot">Novo Saldo</div>`}
             ${a.profit_estimate > 0 ? `<div class="text-green" style="font-size:0.82rem;font-weight:700;">Lucro +${fmtBRL(a.profit_estimate)} (${a.margin_pct}%)</div>` : ""}
           </div>
           <a class="btn btn-primary btn-sm" href="${esc(a.url)}" target="_blank" rel="noopener">Abrir ↗</a>
@@ -1175,6 +1175,31 @@ $("#btn-test-tg").addEventListener("click", async () => {
     }),
   });
   showTgFeedback(res.ok, res.message || (res.ok ? "Enviado!" : "Falha no envio."));
+});
+
+$("#btn-copy-webhook").addEventListener("click", async () => {
+  const u = $("#keepa-webhook-url").value;
+  try {
+    await navigator.clipboard.writeText(u);
+    toast("URL do Webhook copiada!");
+  } catch (_) {
+    toast(u);
+  }
+});
+
+$("#btn-test-webhook").addEventListener("click", async () => {
+  const res = await api("/api/webhook/keepa", {
+    method: "POST",
+    body: JSON.stringify({
+      name: "Teste Keepa Warehouse",
+      uri: "https://keepa.com/#!deals",
+      text: "PROCESSADOR AMD RYZEN 5 7600 (Usado, muito bom)\nPLACA DE VIDEO RTX 5060 TI (Usado, como novo)",
+      dry_run: true,
+    }),
+  });
+  showTgFeedback(res.telegram_sent, res.telegram_sent
+    ? "Teste do Webhook enviado com sucesso pro seu Telegram!"
+    : "Webhook OK, mas o Telegram ainda não está ativado/configurado acima.");
 });
 
 $("#btn-save-filters").addEventListener("click", async () => {

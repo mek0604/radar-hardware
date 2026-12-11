@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Radar Hardware BR v2.0 — Buscador &amp; Monitor de Revenda</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%232563eb'/><text x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='38'>⚡</text></svg>" />
-  <link rel="stylesheet" href="/styles.css?v=12" />
+  <link rel="stylesheet" href="/styles.css?v=13" />
 </head>
 <body>
   <header class="topbar">
@@ -473,6 +473,16 @@
             </div>
             <div id="tg-feedback" class="feedback hidden"></div>
           </form>
+
+          <div style="margin-top:16px;padding-top:14px;border-top:1px dashed var(--border);">
+            <h3 style="margin-bottom:6px;">🔗 Webhook p/ Distill Web Monitor (Keepa Warehouse → Telegram)</h3>
+            <p class="muted" style="margin-top:0;">No Distill → <b>Ações</b> → <b>Adicionar ação</b> → <b>Webhook</b>, cole este endereço abaixo para receber no seu Telegram toda vez que entrar um saldo novo no Keepa:</p>
+            <div class="inline-row">
+              <input id="keepa-webhook-url" type="text" value="http://127.0.0.1:8765/api/webhook/keepa" readonly />
+              <button id="btn-copy-webhook" type="button" class="btn btn-ghost btn-sm">📋 Copiar</button>
+              <button id="btn-test-webhook" type="button" class="btn btn-accent btn-sm">⚡ Testar</button>
+            </div>
+          </div>
         </div>
 
         <div class="card">
@@ -498,6 +508,6 @@
   </main>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/app.js?v=12"></script>
+  <script src="/app.js?v=13"></script>
 </body>
 </html>
