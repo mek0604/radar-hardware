@@ -98,9 +98,27 @@ def init_db() -> None:
                     created_at INTEGER NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS pc_build_items (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    slot TEXT NOT NULL DEFAULT 'Peça',
+                    title TEXT NOT NULL,
+                    price REAL NOT NULL,
+                    source TEXT DEFAULT '',
+                    url TEXT DEFAULT '',
+                    created_at INTEGER NOT NULL
+                );
+
                 CREATE INDEX IF NOT EXISTS idx_price_history_q ON price_history(query_norm, recorded_at);
                 CREATE INDEX IF NOT EXISTS idx_alerts_created ON alerts(created_at DESC);
                 """
+            )
+            # Upgrade existing watchlists from old 5-source default to all 10 live sources
+            conn.execute(
+                "UPDATE watchlists SET sources = ? WHERE sources = ?",
+                (
+                    "kabum,guerradigital,ciapc,waz,ibyte,fujioka,carrefour,buscape,zoom,gatry",
+                    "kabum,buscape,zoom,waz,gatry",
+                ),
             )
             # Default settings
             defaults = {
@@ -214,7 +232,7 @@ def create_watchlist(payload: Dict[str, Any]) -> int:
                     float(payload.get("resale_price") or 0),
                     str(payload.get("exclude_words") or "").strip(),
                     1 if payload.get("only_parts", True) else 0,
-                    str(payload.get("sources") or "kabum,buscape,zoom,waz,gatry"),
+                    str(payload.get("sources") or "kabum,guerradigital,ciapc,waz,ibyte,fujioka,carrefour,buscape,zoom,gatry"),
                     max(5, int(payload.get("interval_minutes") or 15)),
                     1 if payload.get("enabled", True) else 0,
                     str(payload.get("uf") or "").strip().lower(),
@@ -496,6 +514,58 @@ def delete_saved_deal(deal_id: int) -> None:
         conn = get_conn()
         try:
             conn.execute("DELETE FROM saved_deals WHERE id=?", (deal_id,))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def list_build_items() -> List[Dict[str, Any]]:
+    with _LOCK:
+        conn = get_conn()
+        try:
+            rows = conn.execute("SELECT * FROM pc_build_items ORDER BY id ASC").fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+
+def add_build_item(payload: Dict[str, Any]) -> int:
+    now = int(time.time())
+    with _LOCK:
+        conn = get_conn()
+        try:
+            cur = conn.execute(
+                "INSERT INTO pc_build_items(slot, title, price, source, url, created_at) VALUES(?,?,?,?,?,?)",
+                (
+                    str(payload.get("slot") or "Peça").strip(),
+                    str(payload.get("title") or "").strip(),
+                    float(payload.get("price") or 0),
+                    str(payload.get("source") or "").strip(),
+                    str(payload.get("url") or "").strip(),
+                    now,
+                ),
+            )
+            conn.commit()
+            return int(cur.lastrowid)
+        finally:
+            conn.close()
+
+
+def delete_build_item(item_id: int) -> None:
+    with _LOCK:
+        conn = get_conn()
+        try:
+            conn.execute("DELETE FROM pc_build_items WHERE id=?", (item_id,))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def clear_build_items() -> None:
+    with _LOCK:
+        conn = get_conn()
+        try:
+            conn.execute("DELETE FROM pc_build_items")
             conn.commit()
         finally:
             conn.close()

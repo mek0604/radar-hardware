@@ -94,7 +94,7 @@ class RadarHandler(BaseHTTPRequestHandler):
             self._send_json(
                 {
                     "ok": True,
-                    "version": "1.0",
+                    "version": "2.0",
                     "monitor_paused": settings.get("monitor_paused") == "1",
                     "currently_checking": monitor_service.currently_checking,
                     "last_tick_at": monitor_service.last_tick_at,
@@ -119,6 +119,7 @@ class RadarHandler(BaseHTTPRequestHandler):
             max_price = _f("max_price", 0.0)
             resale_price = _f("resale_price", 0.0)
             only_parts = (qs.get("only_parts", ["1"])[0] != "0")
+            exact_model = (qs.get("exact_model", ["0"])[0] == "1")
             use_cache = (qs.get("refresh", ["0"])[0] != "1")
             extra_excl = _split_words(qs.get("exclude", [""])[0])
             uf = (qs.get("uf", [""])[0] or "").strip()
@@ -139,6 +140,7 @@ class RadarHandler(BaseHTTPRequestHandler):
                 resale_price=resale_price,
                 exclude_words=global_excl + extra_excl,
                 only_parts=only_parts,
+                exact_model=exact_model,
             )
 
             # Save price snapshot to local history
@@ -195,6 +197,19 @@ class RadarHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": True, "tracked": db.list_tracked_queries()})
             return
 
+        if path == "/api/build":
+            if not (body.get("title") or "").strip():
+                self._send_json({"ok": False, "error": "Informe o nome da peça."}, 400)
+                return
+            bid = db.add_build_item(body)
+            self._send_json({"ok": True, "id": bid, "items": db.list_build_items()}, 201)
+            return
+
+        if path == "/api/build/clear":
+            db.clear_build_items()
+            self._send_json({"ok": True, "items": []})
+            return
+
         if path == "/api/saved":
             self._send_json({"ok": True, "deals": db.list_saved_deals()})
             return
@@ -203,30 +218,8 @@ class RadarHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "settings": db.get_all_settings()})
             return
 
-        # Reference endpoint for the optional Chrome Extension (OLX / Facebook Marketplace helper)
-        if path == "/api/extension/reference":
-            q = (qs.get("q", [""])[0] or "").strip()
-            watchlists = db.list_watchlists()
-            settings = db.get_all_settings()
-            matched_wl = None
-            q_norm = normalize_text(q)
-            for wl in watchlists:
-                if normalize_text(wl["query"]) in q_norm or q_norm in normalize_text(wl["query"]):
-                    matched_wl = wl
-                    break
-            history = db.get_price_history(q_norm, limit=5) if q_norm else []
-            median_ref = history[-1]["median_price"] if history else 0
-            lowest_ref = history[-1]["lowest_price"] if history else 0
-            self._send_json(
-                {
-                    "ok": True,
-                    "query": q,
-                    "watchlist": matched_wl,
-                    "median_ref": median_ref,
-                    "lowest_ref": lowest_ref,
-                    "exclude_words": _split_words(settings.get("global_exclude_words", "")),
-                }
-            )
+        if path == "/api/build":
+            self._send_json({"ok": True, "items": db.list_build_items()})
             return
 
         # Serve frontend static files
@@ -248,6 +241,18 @@ class RadarHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "id": wid, "watchlist": db.get_watchlist(wid)}, 201)
             return
 
+        if path == "/api/watchlists/check-all":
+            wls = [w for w in db.list_watchlists() if w.get("enabled")]
+            checked = 0
+            total_new = 0
+            for w in wls:
+                res = run_watchlist_check(w["id"])
+                if res.get("ok"):
+                    checked += 1
+                    total_new += int(res.get("new_alerts") or 0)
+            self._send_json({"ok": True, "checked": checked, "new_alerts": total_new})
+            return
+
         if path.startswith("/api/watchlists/") and path.endswith("/check"):
             try:
                 wid = int(path.split("/")[3])
@@ -266,6 +271,19 @@ class RadarHandler(BaseHTTPRequestHandler):
         if path == "/api/alerts/clear":
             db.clear_alerts()
             self._send_json({"ok": True})
+            return
+
+        if path == "/api/build":
+            if not (body.get("title") or "").strip():
+                self._send_json({"ok": False, "error": "Informe o nome da peça."}, 400)
+                return
+            bid = db.add_build_item(body)
+            self._send_json({"ok": True, "id": bid, "items": db.list_build_items()}, 201)
+            return
+
+        if path == "/api/build/clear":
+            db.clear_build_items()
+            self._send_json({"ok": True, "items": []})
             return
 
         if path == "/api/saved":
@@ -358,6 +376,14 @@ class RadarHandler(BaseHTTPRequestHandler):
                 did = int(path.split("/")[3])
                 db.delete_saved_deal(did)
                 self._send_json({"ok": True})
+            except Exception:
+                self._send_json({"ok": False, "error": "ID inválido"}, 400)
+            return
+        if path.startswith("/api/build/"):
+            try:
+                bid = int(path.split("/")[3])
+                db.delete_build_item(bid)
+                self._send_json({"ok": True, "items": db.list_build_items()})
             except Exception:
                 self._send_json({"ok": False, "error": "ID inválido"}, 400)
             return

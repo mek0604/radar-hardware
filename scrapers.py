@@ -24,12 +24,17 @@ DEFAULT_HEADERS = {
     "Accept-Encoding": "gzip",
 }
 
-# Simple in-memory TTL cache to keep searches instant and respectful
+# In-memory TTL cache to keep searches instant and respectful
 _CACHE: Dict[str, Tuple[float, Any]] = {}
 CACHE_TTL_SECONDS = 180
 
 
-def _http_get(url: str, timeout: int = 10, extra_headers: Optional[Dict[str, str]] = None) -> str:
+def _http_get(
+    url: str,
+    timeout: int = 10,
+    extra_headers: Optional[Dict[str, str]] = None,
+    encoding: Optional[str] = None,
+) -> str:
     hdrs = dict(DEFAULT_HEADERS)
     if extra_headers:
         hdrs.update(extra_headers)
@@ -39,14 +44,20 @@ def _http_get(url: str, timeout: int = 10, extra_headers: Optional[Dict[str, str
         enc = (resp.headers.get("Content-Encoding") or "").lower()
         if enc == "gzip" or (len(raw) >= 2 and raw[:2] == b"\x1f\x8b"):
             raw = gzip.decompress(raw)
-        return raw.decode("utf-8", errors="ignore")
+        if encoding:
+            return raw.decode(encoding, errors="ignore")
+        # Respect Content-Type charset when provided (e.g. iso-8859-1 on Tray/CiaPC)
+        ct = (resp.headers.get("Content-Type") or "").lower()
+        m_cs = re.search(r"charset=([a-z0-9\-_]+)", ct)
+        charset = m_cs.group(1) if m_cs else "utf-8"
+        try:
+            return raw.decode(charset, errors="ignore")
+        except LookupError:
+            return raw.decode("utf-8", errors="ignore")
 
 
+# ==================== 1. KABUM! (JSON API v2) ====================
 def search_kabum(query: str, limit: int = 36) -> List[Dict[str, Any]]:
-    """
-    Uses KaBuM!'s public catalog v2 JSON API (relevance-ranked to avoid cheap adapters drowning real parts).
-    Returns PIX price (price_with_discount) as primary price and regular price as card_price.
-    """
     url = (
         "https://servicespub.prod.api.aws.grupokabum.com.br/catalog/v2/products"
         f"?query={quote(query)}&page_number=1&page_size={limit}"
@@ -67,7 +78,6 @@ def search_kabum(query: str, limit: int = 36) -> List[Dict[str, Any]]:
         card_price = float(attrs.get("price") or 0)
         old_price = float(attrs.get("old_price") or 0)
 
-        # Check active offer override if present
         offer = attrs.get("offer")
         if isinstance(offer, dict):
             off_pix = float(offer.get("price_with_discount") or 0)
@@ -131,17 +141,244 @@ def search_kabum(query: str, limit: int = 36) -> List[Dict[str, Any]]:
     return out
 
 
-def _parse_mosaico_cards(html_text: str, base_url: str, source_name: str, source_id: str) -> List[Dict[str, Any]]:
-    """
-    Shared clean parser for Buscapé and Zoom product cards (multi-store BR price aggregators).
-    """
+# ==================== 2. GUERRA DIGITAL (Structured JSON in data-variants) ====================
+def search_guerradigital(query: str) -> List[Dict[str, Any]]:
+    url = f"https://www.guerradigital.com.br/produtos?q={quote_plus(query)}"
+    html_text = _http_get(url, timeout=10)
     out: List[Dict[str, Any]] = []
-    # Split cleanly on product-card markers
+
+    blocks = html_text.split('data-component="product-list-item"')
+    for seg in blocks[1:32]:
+        chunk = seg[:9000]
+        m_var = re.search(r'data-variants="([^"]+)"', chunk)
+        if not m_var:
+            continue
+        try:
+            variants = json.loads(html.unescape(m_var.group(1)))
+        except Exception:
+            continue
+        if not variants or not isinstance(variants, list):
+            continue
+        v = variants[0]
+        if not v.get("available", True):
+            continue
+
+        card_price = float(v.get("price_number") or 0)
+        pix_price = parse_brl_price(v.get("price_with_payment_discount_short") or "")
+        promo_price = float(v.get("promotional_price_number") or 0)
+        compare_price = float(v.get("compare_at_price_number") or 0)
+
+        # Choose the lowest valid cash/PIX price
+        candidates = [p for p in (pix_price, promo_price, card_price) if p > 0]
+        if not candidates:
+            continue
+        price = min(candidates)
+
+        # Title & direct URL
+        m_link = re.search(
+            r'<a[^>]+href="(https://www\.guerradigital\.com\.br/produtos/[^"]+)"[^>]+title="([^"]+)"',
+            chunk,
+        )
+        if not m_link:
+            continue
+        prod_url = html.unescape(m_link.group(1)).split("?")[0]
+        title = html.unescape(m_link.group(2)).strip()
+        if not title:
+            continue
+
+        img = v.get("image_url") or ""
+        if img.startswith("//"):
+            img = "https:" + img
+
+        badges = ["Em estoque"]
+        if pix_price > 0 and card_price > pix_price:
+            badges.insert(0, "PIX")
+
+        out.append(
+            {
+                "id": f"guerradigital:{v.get('product_id')}",
+                "title": title,
+                "price": round(price, 2),
+                "card_price": round(card_price, 2) if card_price > 0 else round(price, 2),
+                "old_price": round(compare_price, 2) if compare_price > price else 0.0,
+                "source": "Guerra Digital",
+                "source_id": "guerradigital",
+                "merchant": "Guerra Digital",
+                "category": "Hardware",
+                "url": prod_url,
+                "image": img,
+                "badges": badges,
+                "condition": "novo",
+            }
+        )
+    return out
+
+
+# ==================== 3. CIAPC (Structured data-ga4-* attributes) ====================
+def search_ciapc(query: str) -> List[Dict[str, Any]]:
+    url = f"https://www.ciapc.com.br/loja/busca.php?palavra_busca={quote_plus(query)}"
+    html_text = _http_get(url, timeout=10)
+    out: List[Dict[str, Any]] = []
+
+    blocks = html_text.split('data-ga4-id="')
+    for seg in blocks[1:32]:
+        chunk = seg[:3500]
+        m_id = re.match(r'(\d+)"', chunk)
+        m_name = re.search(r'data-ga4-name="([^"]+)"', chunk)
+        m_price = re.search(r'data-ga4-price="([\d.]+)"', chunk)
+        if not (m_name and m_price):
+            continue
+
+        pid = m_id.group(1) if m_id else str(abs(hash(m_name.group(1))) % 10**9)
+        title = html.unescape(m_name.group(1)).strip()
+        try:
+            card_price = float(m_price.group(1))
+        except ValueError:
+            continue
+        if card_price <= 0:
+            continue
+
+        # Skip unavailable products if explicitly flagged
+        if "indispon" in chunk.lower() and "avise-me" in chunk.lower():
+            continue
+
+        # Try to read PIX cash price inside card if lower than card_price
+        pix_price = 0.0
+        m_pix = re.search(r'pix[^R]{0,40}R\$\s*([\d.,]+)|R\$\s*([\d.,]+)\s*(?:no\s*pix|à\s*vista)', chunk, re.I)
+        if m_pix:
+            pix_price = parse_brl_price(m_pix.group(1) or m_pix.group(2) or "")
+        price = pix_price if (0 < pix_price < card_price) else card_price
+
+        m_cat = re.search(r'data-ga4-category="([^"]*)"', chunk)
+        cat = html.unescape(m_cat.group(1)) if m_cat else ""
+
+        m_url = re.search(r'<a[^>]+href="(https://www\.ciapc\.com\.br/[^"]+)"', chunk)
+        if not m_url:
+            continue
+        prod_url = html.unescape(m_url.group(1))
+
+        m_img = re.search(r'data-src="(https://[^"]+)"', chunk)
+        img = html.unescape(m_img.group(1)) if m_img else ""
+
+        badges = ["PIX"] if (0 < pix_price < card_price) else []
+        out.append(
+            {
+                "id": f"ciapc:{pid}",
+                "title": title,
+                "price": round(price, 2),
+                "card_price": round(card_price, 2),
+                "old_price": 0.0,
+                "source": "CiaPC",
+                "source_id": "ciapc",
+                "merchant": "CiaPC Hardware",
+                "category": cat,
+                "url": prod_url,
+                "image": img,
+                "badges": badges,
+                "condition": "novo",
+            }
+        )
+    return out
+
+
+# ==================== 4–7. VTEX JSON STORES (WAZ, Ibyte, Fujioka, Carrefour) ====================
+def _search_vtex(
+    base_url: str,
+    source_name: str,
+    source_id: str,
+    merchant_default: str,
+    query: str,
+    limit: int = 24,
+) -> List[Dict[str, Any]]:
+    url = (
+        f"{base_url}/api/catalog_system/pub/products/search/"
+        f"{quote(query)}?_from=0&_to={max(1, limit - 1)}"
+    )
+    txt = _http_get(url, timeout=10, extra_headers={"Accept": "application/json"})
+    if not txt.lstrip().startswith("["):
+        return []
+    data = json.loads(txt)
+    out: List[Dict[str, Any]] = []
+
+    for prod in data:
+        title = (prod.get("productName") or "").strip()
+        if not title:
+            continue
+        link = prod.get("link") or ""
+        items = prod.get("items") or []
+        if not items:
+            continue
+
+        # Pick best available seller
+        best_offer = None
+        best_seller_name = merchant_default
+        best_img = ""
+        for it in items:
+            if not best_img and it.get("images"):
+                best_img = it["images"][0].get("imageUrl", "")
+            for s in it.get("sellers") or []:
+                off = s.get("commertialOffer") or {}
+                qty = int(off.get("AvailableQuantity") or 0)
+                p = float(off.get("Price") or 0)
+                if qty > 0 and p > 0:
+                    if best_offer is None or p < float(best_offer.get("Price") or 1e9):
+                        best_offer = off
+                        sname = (s.get("sellerName") or "").strip()
+                        best_seller_name = sname if sname and sname != "1" else merchant_default
+
+        if not best_offer:
+            continue
+        price = float(best_offer.get("Price") or 0)
+        list_price = float(best_offer.get("ListPrice") or 0)
+        if price <= 0:
+            continue
+
+        cats = prod.get("categories") or []
+        cat_str = cats[0] if cats else ""
+
+        out.append(
+            {
+                "id": f"{source_id}:{prod.get('productId')}",
+                "title": title,
+                "price": round(price, 2),
+                "card_price": round(price, 2),
+                "old_price": round(list_price, 2) if list_price > price else 0.0,
+                "source": source_name,
+                "source_id": source_id,
+                "merchant": best_seller_name,
+                "category": cat_str,
+                "url": link,
+                "image": best_img,
+                "badges": ["Em estoque"],
+                "condition": "novo",
+            }
+        )
+    return out
+
+
+def search_waz(query: str) -> List[Dict[str, Any]]:
+    return _search_vtex("https://www.waz.com.br", "WAZ", "waz", "WAZ Hardware", query, limit=24)
+
+
+def search_ibyte(query: str) -> List[Dict[str, Any]]:
+    return _search_vtex("https://www.ibyte.com.br", "Ibyte", "ibyte", "Ibyte", query, limit=24)
+
+
+def search_fujioka(query: str) -> List[Dict[str, Any]]:
+    return _search_vtex("https://www.fujioka.com.br", "Fujioka", "fujioka", "Fujioka", query, limit=20)
+
+
+def search_carrefour(query: str) -> List[Dict[str, Any]]:
+    return _search_vtex("https://www.carrefour.com.br", "Carrefour", "carrefour", "Carrefour", query, limit=24)
+
+
+# ==================== 8–9. BUSCAPÉ & ZOOM (Multi-Store Aggregators) ====================
+def _parse_mosaico_cards(html_text: str, base_url: str, source_name: str, source_id: str) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
     parts = html_text.split('data-testid="product-card"')
     for chunk in parts[1:35]:
         seg = chunk[:4500]
 
-        # URL
         m_href = re.search(r'href="([^"]+)"', seg)
         if not m_href:
             continue
@@ -153,7 +390,6 @@ def _parse_mosaico_cards(html_text: str, base_url: str, source_name: str, source
         else:
             continue
 
-        # Title
         m_name = re.search(r'data-testid="product-card::name"[^>]*>(.*?)</h', seg, re.S)
         if not m_name:
             continue
@@ -161,7 +397,6 @@ def _parse_mosaico_cards(html_text: str, base_url: str, source_name: str, source
         if not title:
             continue
 
-        # Price
         m_price = re.search(r'data-testid="product-card::price"[^>]*>.*?<strong>(.*?)</strong>', seg, re.S)
         if not m_price:
             m_price = re.search(r'data-testid="product-card::price"[^>]*>(.*?)</div>', seg, re.S)
@@ -171,7 +406,6 @@ def _parse_mosaico_cards(html_text: str, base_url: str, source_name: str, source
         if price <= 0:
             continue
 
-        # Merchant ("Via Amazon", "Via Mercado Livre", etc.)
         merchant = source_name
         m_merch = re.search(r'BestOfferMerchant[^>]*>.*?<span>(.*?)</span>', seg, re.S)
         if not m_merch:
@@ -180,7 +414,6 @@ def _parse_mosaico_cards(html_text: str, base_url: str, source_name: str, source
             merchant = html.unescape(re.sub(r"<[^>]+>", "", m_merch.group(1))).strip()
             merchant = re.sub(r"^Via\s+", "", merchant, flags=re.I).strip()
 
-        # Store count ("3 lojas")
         badges = []
         m_cnt = re.search(r'data-area="store-count"[^>]*>.*?<span>(.*?)</span>', seg, re.S)
         if m_cnt:
@@ -188,7 +421,6 @@ def _parse_mosaico_cards(html_text: str, base_url: str, source_name: str, source
             if cnt_txt:
                 badges.append(cnt_txt)
 
-        # Image
         img = ""
         m_img = re.search(r'<img[^>]+src="(https://[^"]+)"', seg)
         if m_img:
@@ -226,68 +458,8 @@ def search_zoom(query: str) -> List[Dict[str, Any]]:
     return _parse_mosaico_cards(html_text, "https://www.zoom.com.br", "Zoom", "zoom")
 
 
-def search_waz(query: str, limit: int = 20) -> List[Dict[str, Any]]:
-    """
-    Uses WAZ's official VTEX public catalog search JSON API.
-    """
-    url = (
-        f"https://www.waz.com.br/api/catalog_system/pub/products/search/"
-        f"{quote(query)}?_from=0&_to={max(1, limit - 1)}&O=OrderByPriceASC"
-    )
-    txt = _http_get(url, timeout=10, extra_headers={"Accept": "application/json"})
-    data = json.loads(txt)
-    out: List[Dict[str, Any]] = []
-
-    for prod in data:
-        title = (prod.get("productName") or "").strip()
-        if not title:
-            continue
-        link = prod.get("link") or ""
-        items = prod.get("items") or []
-        if not items:
-            continue
-        item0 = items[0]
-        sellers = item0.get("sellers") or []
-        if not sellers:
-            continue
-        offer = (sellers[0].get("commertialOffer") or {})
-        qty = int(offer.get("AvailableQuantity") or 0)
-        price = float(offer.get("Price") or 0)
-        list_price = float(offer.get("ListPrice") or 0)
-        if qty <= 0 or price <= 0:
-            continue
-
-        # WAZ typically gives 15% PIX discount on cash payment; show exact listed price cleanly
-        imgs = item0.get("images") or []
-        img = imgs[0].get("imageUrl", "") if imgs else ""
-        cats = prod.get("categories") or []
-        cat_str = cats[0] if cats else ""
-
-        out.append(
-            {
-                "id": f"waz:{prod.get('productId')}",
-                "title": title,
-                "price": round(price, 2),
-                "card_price": round(price, 2),
-                "old_price": round(list_price, 2) if list_price > price else 0.0,
-                "source": "WAZ",
-                "source_id": "waz",
-                "merchant": "WAZ Hardware",
-                "category": cat_str,
-                "url": link,
-                "image": img,
-                "badges": ["Em estoque"],
-                "condition": "novo",
-            }
-        )
-    return out
-
-
-def fetch_gatry_feed(max_pages: int = 2) -> List[Dict[str, Any]]:
-    """
-    Fetches live community-curated deals from Gatry (Mercado Livre, Amazon, KaBuM, Pichau, Terabyte, Shopee).
-    Cached for 3 minutes.
-    """
+# ==================== 10. GATRY PROMOS (Community Flash Deals) ====================
+def fetch_gatry_feed(max_pages: int = 3) -> List[Dict[str, Any]]:
     cache_key = f"gatry_feed:{max_pages}"
     now = time.time()
     cached = _CACHE.get(cache_key)
@@ -302,7 +474,6 @@ def fetch_gatry_feed(max_pages: int = 2) -> List[Dict[str, Any]]:
             html_text = _http_get(url, timeout=8)
         except Exception:
             break
-        # Pattern: <li><a href="/promocoes/...">Title</a> — R$ 460,01 · Amazon</li>
         pattern = re.compile(
             r'<li>\s*<a[^>]+href="(/promocoes/[^"]+)"[^>]*>(.*?)</a>\s*[—\-–]\s*R\$\s*([\d.,]+)\s*[·•]\s*([^<]+)</li>',
             re.S,
@@ -331,7 +502,7 @@ def fetch_gatry_feed(max_pages: int = 2) -> List[Dict[str, Any]]:
                     "category": "Promoção Comunidade",
                     "url": full_url,
                     "image": "",
-                    "badges": ["Promoção Comunidade", store],
+                    "badges": ["Promoção", store],
                     "condition": "novo",
                 }
             )
@@ -364,9 +535,6 @@ HARDWARE_FEED_KEYWORDS = [
 
 
 def get_hardware_promos_feed(only_hardware: bool = True) -> List[Dict[str, Any]]:
-    """
-    Returns live community deals from Gatry, optionally filtered for PC hardware / informática.
-    """
     feed = fetch_gatry_feed(max_pages=4)
     if not only_hardware:
         return feed
@@ -378,11 +546,29 @@ def get_hardware_promos_feed(only_hardware: bool = True) -> List[Dict[str, Any]]
     return hw_items
 
 
+ALL_SOURCE_IDS = [
+    "kabum",
+    "guerradigital",
+    "ciapc",
+    "waz",
+    "ibyte",
+    "fujioka",
+    "carrefour",
+    "buscape",
+    "zoom",
+    "gatry",
+]
+
 COLLECTORS = {
     "kabum": ("KaBuM!", search_kabum),
+    "guerradigital": ("Guerra Digital", search_guerradigital),
+    "ciapc": ("CiaPC", search_ciapc),
+    "waz": ("WAZ Hardware", search_waz),
+    "ibyte": ("Ibyte", search_ibyte),
+    "fujioka": ("Fujioka", search_fujioka),
+    "carrefour": ("Carrefour", search_carrefour),
     "buscape": ("Buscapé (Multi-Lojas)", search_buscape),
     "zoom": ("Zoom (Multi-Lojas)", search_zoom),
-    "waz": ("WAZ Hardware", search_waz),
     "gatry": ("Gatry Promos", search_gatry),
 }
 
@@ -392,13 +578,9 @@ def search_all_sources(
     sources: Optional[List[str]] = None,
     use_cache: bool = True,
 ) -> Dict[str, Any]:
-    """
-    Runs all selected collectors concurrently using lightweight threads.
-    Returns raw items + per-source status & timing.
-    """
-    selected = [s for s in (sources or list(COLLECTORS.keys())) if s in COLLECTORS]
+    selected = [s for s in (sources or ALL_SOURCE_IDS) if s in COLLECTORS]
     if not selected:
-        selected = list(COLLECTORS.keys())
+        selected = list(ALL_SOURCE_IDS)
 
     cache_key = f"search:{normalize_text(query)}:{','.join(sorted(selected))}"
     now = time.time()
@@ -421,7 +603,7 @@ def search_all_sources(
         except Exception as e:
             return src_id, [], round(time.time() - t0, 2), str(e)[:80]
 
-    with ThreadPoolExecutor(max_workers=min(5, len(selected))) as pool:
+    with ThreadPoolExecutor(max_workers=min(8, len(selected))) as pool:
         futs = [pool.submit(_run_one, s) for s in selected]
         for fut in as_completed(futs):
             src_id, items, elapsed, status = fut.result()

@@ -4,6 +4,7 @@ const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 const state = {
   lastSearch: null,
   watchlists: [],
+  buildItems: [],
   settings: {},
   monitorPaused: false,
 };
@@ -25,6 +26,19 @@ function esc(s) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+function guessSlot(title) {
+  const t = (title || "").toLowerCase();
+  if (/rtx|gtx|rx\s*\d|radeon|geforce|placa de v[ií]deo/.test(t)) return "Placa de Vídeo";
+  if (/ryzen|core i\d|processador|xeon|athlon/.test(t)) return "Processador";
+  if (/placa[- ]?m[aã]e|b450|b550|b650|a520|h610|b760|z790|x570/.test(t)) return "Placa-Mãe";
+  if (/ddr[345]|mem[oó]ria ram/.test(t)) return "Memória RAM";
+  if (/ssd|nvme|hd\s*\d/.test(t)) return "SSD / Armazenamento";
+  if (/fonte|80 plus|\d{3}w\b/.test(t)) return "Fonte";
+  if (/gabinete/.test(t)) return "Gabinete";
+  if (/cooler|watercooler/.test(t)) return "Cooler";
+  return "Peça / Extra";
 }
 
 let toastTimer = null;
@@ -50,7 +64,7 @@ function switchTab(tabId) {
   $$(".panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabId}`));
   if (tabId === "monitor") loadWatchlists();
   if (tabId === "alerts") { loadAlerts(); loadFeed(); loadSaved(); }
-  if (tabId === "history") loadTrackedHistory();
+  if (tabId === "builder") { loadBuild(); loadTrackedHistory(); }
   if (tabId === "settings") loadSettings();
 }
 
@@ -80,7 +94,7 @@ async function refreshHealth() {
       txt.textContent = h.currently_checking ? `Checando: ${h.currently_checking}` : "Monitor ativo";
       btn.textContent = "Pausar";
     }
-  } catch (e) {}
+  } catch (_) {}
 }
 
 $("#btn-toggle-monitor").addEventListener("click", async () => {
@@ -89,6 +103,33 @@ $("#btn-toggle-monitor").addEventListener("click", async () => {
   toast(next === "1" ? "Monitor automático pausado." : "Monitor automático retomado!");
   refreshHealth();
 });
+
+/* ==================== USED LINKS DEFAULT ==================== */
+function renderDefaultUsedLinks() {
+  const uf = ($("#f-uf")?.value || state.settings.default_uf || "").trim().toLowerCase();
+  const olxRegion = uf.length === 2 ? `estado-${uf}` : "brasil";
+  const defaults = [
+    { name: "Amazon Quase Novo (Vitrine Oficial)", color: "#14b8a6", url: "https://www.amazon.com.br/b?ie=UTF8&node=24669725011" },
+    { name: "Amazon Quase Novo — Informática", color: "#0d9488", url: "https://www.amazon.com.br/s?i=warehouse-deals&bbn=16339926011&rh=n%3A16339926011&s=price-asc-rank" },
+    { name: "ML Usados — Placas de Vídeo", color: "#eab308", url: "https://lista.mercadolivre.com.br/placa-de-video_OrderId_PRICE_ITEM*CONDITION_2230581" },
+    { name: "ML Usados — Hardware (Hoje)", color: "#f59e0b", url: "https://lista.mercadolivre.com.br/hardware_OrderId_PRICE_ITEM*CONDITION_2230581_PublishedToday_YES" },
+    { name: "OLX — Computadores & Peças", color: "#8b5cf6", url: `https://www.olx.com.br/${olxRegion}/computadores-e-acessorios?sf=1` },
+    { name: "Facebook Marketplace — PCs", color: "#3b82f6", url: "https://www.facebook.com/marketplace/search/?query=placa%20de%20video&sortBy=creation_time_descend" },
+    { name: "KaBuM! OpenBox", color: "#fb923c", url: "https://www.kabum.com.br/openbox" },
+  ];
+  const el = $("#used-links-list");
+  if (el) {
+    el.innerHTML = defaults
+      .map(
+        (l) =>
+          `<a class="qlink" href="${esc(l.url)}" target="_blank" rel="noopener">
+            <span class="qdot" style="background:${esc(l.color)}"></span>
+            ${esc(l.name)} ↗
+          </a>`
+      )
+      .join("");
+  }
+}
 
 /* ==================== SEARCH ==================== */
 async function runSearch(forceRefresh = false) {
@@ -104,6 +145,7 @@ async function runSearch(forceRefresh = false) {
     uf: $("#f-uf").value.trim(),
     exclude: $("#f-exclude").value.trim(),
     only_parts: $("#f-only-parts").checked ? "1" : "0",
+    exact_model: $("#f-exact-model").checked ? "1" : "0",
     sources: sources.join(","),
     refresh: forceRefresh ? "1" : "0",
   });
@@ -119,6 +161,7 @@ async function runSearch(forceRefresh = false) {
       return;
     }
     state.lastSearch = data;
+    $("#local-filter-text").value = "";
     renderSearchResults(data);
   } catch (err) {
     toast("Falha ao buscar: " + err.message);
@@ -134,6 +177,12 @@ $("#search-form").addEventListener("submit", (e) => {
 });
 $("#btn-search-refresh").addEventListener("click", () => runSearch(true));
 $("#sort-select").addEventListener("change", () => {
+  if (state.lastSearch) renderProducts(state.lastSearch.items);
+});
+$("#store-filter-select").addEventListener("change", () => {
+  if (state.lastSearch) renderProducts(state.lastSearch.items);
+});
+$("#local-filter-text").addEventListener("input", () => {
   if (state.lastSearch) renderProducts(state.lastSearch.items);
 });
 
@@ -169,34 +218,7 @@ $("#btn-promote-watchlist").addEventListener("click", () => {
   toast("Dados copiados para o Monitor! Ajuste seu teto e clique em Salvar.");
 });
 
-function renderDefaultUsedLinks() {
-  const uf = ($("#f-uf")?.value || state.settings.default_uf || "").trim().toLowerCase();
-  const olxRegion = uf.length === 2 ? `estado-${uf}` : "brasil";
-  const defaults = [
-    { name: "Amazon Quase Novo (Vitrine Oficial)", color: "#14b8a6", url: "https://www.amazon.com.br/b?ie=UTF8&node=24669725011" },
-    { name: "Amazon Quase Novo — Informática", color: "#0d9488", url: "https://www.amazon.com.br/s?i=warehouse-deals&bbn=16339926011&rh=n%3A16339926011&s=price-asc-rank" },
-    { name: "ML Usados — Placas de Vídeo", color: "#eab308", url: "https://lista.mercadolivre.com.br/placa-de-video_OrderId_PRICE_ITEM*CONDITION_2230581" },
-    { name: "ML Usados — Hardware (Hoje)", color: "#f59e0b", url: "https://lista.mercadolivre.com.br/hardware_OrderId_PRICE_ITEM*CONDITION_2230581_PublishedToday_YES" },
-    { name: "OLX — Computadores & Peças", color: "#8b5cf6", url: `https://www.olx.com.br/${olxRegion}/computadores-e-acessorios?sf=1` },
-    { name: "Facebook Marketplace — PCs", color: "#3b82f6", url: "https://www.facebook.com/marketplace/search/?query=placa%20de%20video&sortBy=creation_time_descend" },
-    { name: "KaBuM! OpenBox", color: "#fb923c", url: "https://www.kabum.com.br/openbox" },
-  ];
-  const el = $("#used-links-list");
-  if (el) {
-    el.innerHTML = defaults
-      .map(
-        (l) =>
-          `<a class="qlink" href="${esc(l.url)}" target="_blank" rel="noopener">
-            <span class="qdot" style="background:${esc(l.color)}"></span>
-            ${esc(l.name)} ↗
-          </a>`
-      )
-      .join("");
-  }
-}
-
 function renderSearchResults(data) {
-  // 1. Dedicated Used & OpenBox links + Other Stores links
   const allLinks = data.quick_links || [];
   const usedLinks = allLinks.filter((l) => l.group === "used" || l.tag === "usados");
   const newLinks = allLinks.filter((l) => l.group !== "used" && l.tag !== "usados");
@@ -207,12 +229,11 @@ function renderSearchResults(data) {
       ${esc(l.name)} ↗
     </a>`;
 
-  const usedBox = $("#used-links-box");
   if (usedLinks.length) {
     $("#used-links-list").innerHTML = usedLinks.map(renderLinkPill).join("");
     const sub = $("#used-links-subtitle");
     if (sub) sub.textContent = `Filtrado para "${data.query}" com sua faixa de preço e ordenado por menor preço / publicados hoje`;
-    usedBox.classList.remove("hidden");
+    $("#used-links-box").classList.remove("hidden");
   }
 
   const qlBox = $("#quick-links-box");
@@ -223,7 +244,7 @@ function renderSearchResults(data) {
     qlBox.classList.add("hidden");
   }
 
-  // 2. KPI Stats
+  // KPI Stats
   const st = data.stats || {};
   const bestProfit = data.items.length
     ? Math.max(...data.items.map((x) => Number(x.profit_estimate || 0)))
@@ -253,7 +274,7 @@ function renderSearchResults(data) {
   `;
   statsEl.classList.remove("hidden");
 
-  // 3. Source status pills
+  // Source status pills
   const pills = Object.values(data.source_status || {})
     .map((s) => {
       const cls = s.status === "ok" ? "ok" : "err";
@@ -261,9 +282,19 @@ function renderSearchResults(data) {
     })
     .join("");
   $("#source-pills").innerHTML = pills;
+
+  // Populate per-store filter dropdown
+  const storeSel = $("#store-filter-select");
+  const distinctStores = [...new Set((data.items || []).map((x) => x.source))].sort();
+  storeSel.innerHTML = `<option value="">Todas as lojas (${(data.items || []).length})</option>` +
+    distinctStores.map((s) => {
+      const cnt = data.items.filter((x) => x.source === s).length;
+      return `<option value="${esc(s)}">${esc(s)} (${cnt})</option>`;
+    }).join("");
+
   $("#results-toolbar").classList.remove("hidden");
 
-  // 4. Local Price History chart
+  // Local Price History chart
   const histCard = $("#search-history-card");
   if (data.history && data.history.length >= 2) {
     const minEver = Math.min(...data.history.map((h) => h.lowest_price));
@@ -274,13 +305,24 @@ function renderSearchResults(data) {
     histCard.classList.add("hidden");
   }
 
-  // 5. Product cards
   renderProducts(data.items || []);
 }
 
 function renderProducts(items) {
   const sortMode = $("#sort-select").value;
-  const list = [...items];
+  const storeFilter = $("#store-filter-select").value;
+  const textFilter = ($("#local-filter-text").value || "").trim().toLowerCase();
+
+  let list = [...items];
+  if (storeFilter) list = list.filter((it) => it.source === storeFilter);
+  if (textFilter) {
+    list = list.filter(
+      (it) =>
+        (it.title || "").toLowerCase().includes(textFilter) ||
+        (it.merchant || "").toLowerCase().includes(textFilter)
+    );
+  }
+
   if (sortMode === "price_asc") list.sort((a, b) => a.price - b.price);
   else if (sortMode === "price_desc") list.sort((a, b) => b.price - a.price);
   else if (sortMode === "profit_desc") list.sort((a, b) => b.profit_estimate - a.profit_estimate);
@@ -291,7 +333,7 @@ function renderProducts(items) {
     container.innerHTML = `
       <div class="empty-state">
         <h3>Nenhuma peça passou nos filtros ativos</h3>
-        <p>Tente remover o teto de preço, desmarcar "Só peça avulsa" ou usar os botões do <b>Radar Direto (OLX, Facebook, ML, Shopee)</b> acima!</p>
+        <p>Tente remover o teto de preço, desmarcar "Modelo exato" ou usar os botões de <b>♻️ Garimpo de Usados (Amazon Quase Novo, ML Usados, OLX, Facebook)</b> acima!</p>
       </div>`;
     return;
   }
@@ -360,9 +402,10 @@ function renderProducts(items) {
             ${profitHtml}
           </div>
           <div class="prod-actions">
-            <a class="btn btn-primary btn-sm" href="${esc(it.url)}" target="_blank" rel="noopener">Abrir Oferta ↗</a>
-            <a class="btn btn-ghost btn-sm" href="${esc(it.keepa_url)}" target="_blank" rel="noopener" title="Ver histórico no Keepa BR">📊 Keepa</a>
-            <button class="btn btn-ghost btn-sm" data-save-idx="${idx}" title="Salvar nos meus achados">💾 Salvar</button>
+            <a class="btn btn-primary btn-sm" href="${esc(it.url)}" target="_blank" rel="noopener">Abrir ↗</a>
+            <button class="btn btn-accent btn-sm" data-build-idx="${idx}" title="Adicionar ao Montador de PC / Calculadora">➕ Add PC</button>
+            <a class="btn btn-ghost btn-sm" href="${esc(it.keepa_url)}" target="_blank" rel="noopener" title="Ver histórico no Keepa BR">📊</a>
+            <button class="btn btn-ghost btn-sm" data-save-idx="${idx}" title="Salvar nos meus achados">💾</button>
           </div>
         </article>`;
     })
@@ -384,6 +427,27 @@ function renderProducts(items) {
         }),
       });
       toast("Achado salvo!");
+    });
+  });
+
+  container.querySelectorAll("[data-build-idx]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const it = list[Number(btn.dataset.buildIdx)];
+      const res = await api("/api/build", {
+        method: "POST",
+        body: JSON.stringify({
+          slot: guessSlot(it.title),
+          title: it.title,
+          price: it.price,
+          source: it.merchant || it.source,
+          url: it.url,
+        }),
+      });
+      if (res.ok) {
+        state.buildItems = res.items || [];
+        $("#badge-build").textContent = state.buildItems.length;
+        toast(`Adicionado ao Montador (${guessSlot(it.title)})!`);
+      }
     });
   });
 }
@@ -446,6 +510,21 @@ function resetWlForm() {
 }
 
 $("#btn-wl-cancel-edit").addEventListener("click", resetWlForm);
+
+$("#btn-check-all-wl").addEventListener("click", async () => {
+  const btn = $("#btn-check-all-wl");
+  btn.disabled = true;
+  btn.textContent = "Checando todos...";
+  try {
+    const res = await api("/api/watchlists/check-all", { method: "POST" });
+    toast(`Checados ${res.checked || 0} monitores ativos · ${res.new_alerts || 0} novos alertas!`);
+    loadWatchlists();
+    loadAlerts();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "⚡ Checar Todos Ativos";
+  }
+});
 
 $("#wl-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -671,7 +750,7 @@ async function loadFeed() {
         </div>`
       )
       .join("");
-  } catch (e) {
+  } catch (_) {
     el.innerHTML = `<p class="muted">Não foi possível carregar o feed agora.</p>`;
   }
 }
@@ -683,7 +762,7 @@ async function loadSaved() {
   const deals = data.deals || [];
   const el = $("#saved-list");
   if (!deals.length) {
-    el.innerHTML = `<div class="empty-state"><p>Nenhum achado salvo ainda. Clique em <b>💾 Salvar</b> em qualquer resultado do buscador ou use a extensão na OLX/Facebook.</p></div>`;
+    el.innerHTML = `<div class="empty-state"><p>Nenhum achado salvo ainda. Clique em <b>💾</b> em qualquer resultado do buscador para guardar aqui.</p></div>`;
     return;
   }
   el.innerHTML = deals
@@ -692,7 +771,7 @@ async function loadSaved() {
       <div class="alert-row">
         <div class="alert-info">
           <div class="alert-title">${esc(d.title)}</div>
-          <div class="muted">🏪 ${esc(d.merchant || d.source)} · ${fmtDate(d.created_at)} ${d.notes ? "· " + esc(d.notes) : ""}</div>
+          <div class="muted">🏪 ${esc(d.merchant || d.source)} · ${fmtDate(d.created_at)}</div>
         </div>
         <div class="alert-right">
           <div class="price-main">${fmtBRL(d.price)}</div>
@@ -710,6 +789,129 @@ async function loadSaved() {
   });
 }
 $("#btn-reload-saved").addEventListener("click", loadSaved);
+
+/* ==================== PC BUILDER & RESALE CALCULATOR ==================== */
+async function loadBuild() {
+  const data = await api("/api/build");
+  state.buildItems = data.items || [];
+  $("#badge-build").textContent = state.buildItems.length;
+  renderBuild();
+}
+
+function renderBuild() {
+  const listEl = $("#build-items-list");
+  const items = state.buildItems;
+  if (!items.length) {
+    listEl.innerHTML = `<p class="muted">Nenhuma peça na montagem ainda. Adicione acima ou clique em <b>➕ Add PC</b> em qualquer resultado do buscador.</p>`;
+  } else {
+    listEl.innerHTML = items
+      .map(
+        (it) => `
+        <div class="build-item">
+          <div class="build-item-left">
+            <span class="build-slot">${esc(it.slot)}</span>
+            ${it.url ? `<a href="${esc(it.url)}" target="_blank" rel="noopener">${esc(it.title)}</a>` : `<span>${esc(it.title)}</span>`}
+            ${it.source ? `<div class="muted" style="font-size:0.78rem;">🏪 ${esc(it.source)}</div>` : ""}
+          </div>
+          <div class="btn-group">
+            <strong>${fmtBRL(it.price)}</strong>
+            <button class="btn btn-danger btn-sm" data-del-build="${it.id}">✕</button>
+          </div>
+        </div>`
+      )
+      .join("");
+    listEl.querySelectorAll("[data-del-build]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const res = await api(`/api/build/${btn.dataset.delBuild}`, { method: "DELETE" });
+        state.buildItems = res.items || [];
+        $("#badge-build").textContent = state.buildItems.length;
+        renderBuild();
+      });
+    });
+  }
+  recalcBuildProfit();
+}
+
+function recalcBuildProfit() {
+  const partsSum = state.buildItems.reduce((acc, x) => acc + Number(x.price || 0), 0);
+  const extra = Number($("#calc-extra").value || 0);
+  const totalCost = partsSum + extra;
+  const sell = Number($("#calc-sell").value || 0);
+  const feePct = Number($("#calc-fee").value || 0);
+  const feeVal = sell * (feePct / 100);
+  const netProfit = sell > 0 ? sell - feeVal - totalCost : 0;
+  const roi = totalCost > 0 && sell > 0 ? (netProfit / totalCost) * 100 : 0;
+
+  $("#calc-summary").innerHTML = `
+    <div class="calc-kpi"><span>Custo Total</span><strong>${fmtBRL(totalCost)}</strong></div>
+    <div class="calc-kpi"><span>Taxa (${feePct}%)</span><strong class="text-amber">${fmtBRL(feeVal)}</strong></div>
+    <div class="calc-kpi"><span>Lucro Líquido</span><strong class="${netProfit >= 0 ? "text-green" : "text-red"}">${sell > 0 ? (netProfit >= 0 ? "+" : "") + fmtBRL(netProfit) : "—"}</strong></div>
+    <div class="calc-kpi"><span>ROI / Margem</span><strong class="${roi >= 20 ? "text-green" : roi > 0 ? "text-amber" : "text-red"}">${sell > 0 ? roi.toFixed(1) + "%" : "—"}</strong></div>
+  `;
+}
+
+$("#build-add-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const res = await api("/api/build", {
+    method: "POST",
+    body: JSON.stringify({
+      slot: $("#b-slot").value,
+      title: $("#b-title").value.trim(),
+      price: Number($("#b-price").value || 0),
+      source: $("#b-source").value.trim(),
+    }),
+  });
+  if (res.ok) {
+    state.buildItems = res.items || [];
+    $("#badge-build").textContent = state.buildItems.length;
+    $("#b-title").value = "";
+    $("#b-price").value = "";
+    $("#b-source").value = "";
+    renderBuild();
+    toast("Peça adicionada à montagem!");
+  }
+});
+
+$("#btn-clear-build").addEventListener("click", async () => {
+  if (!state.buildItems.length) return;
+  if (!confirm("Limpar todas as peças da montagem atual?")) return;
+  await api("/api/build/clear", { method: "POST" });
+  state.buildItems = [];
+  $("#badge-build").textContent = "0";
+  renderBuild();
+});
+
+$("#btn-copy-ad").addEventListener("click", async () => {
+  if (!state.buildItems.length) {
+    toast("Adicione peças à montagem primeiro.");
+    return;
+  }
+  const sell = Number($("#calc-sell").value || 0);
+  const lines = [
+    "🖥️ PC GAMER / INFORMÁTICA — CONFIGURAÇÃO COMPLETA:",
+    "",
+    ...state.buildItems.map((it) => `• ${it.slot}: ${it.title}`),
+    "",
+    sell > 0 ? `💰 Valor: ${fmtBRL(sell)}` : "",
+    "✅ Testado, revisado e pronto para uso!",
+  ].filter(Boolean);
+  try {
+    await navigator.clipboard.writeText(lines.join("\n"));
+    toast("Anúncio copiado para a área de transferência!");
+  } catch (_) {
+    toast("Não foi possível copiar automaticamente.");
+  }
+});
+
+["#calc-extra", "#calc-sell", "#calc-fee"].forEach((id) => {
+  $(id).addEventListener("input", recalcBuildProfit);
+});
+$$(".chip[data-fee]").forEach((ch) => {
+  ch.addEventListener("click", () => {
+    $("#calc-fee").value = ch.dataset.fee;
+    recalcBuildProfit();
+  });
+});
 
 /* ==================== HISTORY ==================== */
 async function loadTrackedHistory() {
@@ -820,7 +1022,7 @@ $("#btn-save-filters").addEventListener("click", async () => {
 /* ==================== INIT ==================== */
 (async function init() {
   renderDefaultUsedLinks();
-  await Promise.all([refreshHealth(), loadWatchlists(), loadAlerts(), loadSettings()]);
+  await Promise.all([refreshHealth(), loadWatchlists(), loadAlerts(), loadBuild(), loadSettings()]);
   renderDefaultUsedLinks();
   setInterval(() => {
     refreshHealth();

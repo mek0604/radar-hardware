@@ -98,17 +98,16 @@ def extract_required_tokens(query: str) -> Tuple[List[str], List[str]]:
     return strict, soft
 
 
-def matches_query(title: str, query: str) -> bool:
+def matches_query(title: str, query: str, exact_model: bool = False) -> bool:
     t_norm = normalize_text(title)
     t_compact = t_norm.replace(" ", "")
+    q_norm = normalize_text(query)
     strict, soft = extract_required_tokens(query)
 
     # Every strict model token (e.g., 4060, 5600, b550m, ddr4, 16gb) must appear
     for tok in strict:
-        # Match either as token/substring or compact form (e.g. "16 gb" vs "16gb", "b550 m" vs "b550m")
         if tok in t_norm or tok in t_compact:
             continue
-        # Special case: "b550m" should also match "b550 m", and "1tb" matches "1000gb" or "960gb"
         if tok == "1tb" and ("1000gb" in t_compact or "960gb" in t_compact or "1024gb" in t_compact):
             continue
         if tok == "500gb" and ("480gb" in t_compact or "512gb" in t_compact):
@@ -117,13 +116,18 @@ def matches_query(title: str, query: str) -> bool:
             continue
         return False
 
-    # Avoid exact numeric confusion like searching "5600" and matching "56000" or "4060" matching "14060"
+    # Avoid numeric confusion like searching "5600" and matching "56000" or "4060" matching "14060"
     for tok in strict:
         if tok.isdigit() and len(tok) >= 3:
             if not re.search(rf"(?<![0-9]){re.escape(tok)}(?![0-9])", t_norm):
                 return False
+            # Optional exact variant guard: e.g. "4060" shouldn't match "4060 ti" or "5600" match "5600g/5600x/5600gt"
+            if exact_model:
+                if re.search(rf"(?<![0-9]){re.escape(tok)}(?:ti|super|xt|x|g|gt|gti|f|k|kf|ks)\b", t_norm):
+                    return False
+                if re.search(rf"(?<![0-9]){re.escape(tok)}\s+(?:ti|super|xt)\b", t_norm) and not re.search(rf"{re.escape(tok)}\s*(?:ti|super|xt)", q_norm):
+                    return False
 
-    # Require at least half of soft tokens if there are no strict tokens
     if not strict and soft:
         hits = sum(1 for tok in soft if tok in t_norm)
         if hits < max(1, (len(soft) + 1) // 2):
@@ -139,6 +143,7 @@ def is_rejected_item(
     max_price: float = 0.0,
     exclude_words: Optional[List[str]] = None,
     only_parts: bool = True,
+    exact_model: bool = False,
 ) -> Tuple[bool, str]:
     title = item.get("title", "")
     category = item.get("category", "")
@@ -157,7 +162,7 @@ def is_rejected_item(
     combined = f"{t_norm} {c_norm}"
 
     # Relevance check
-    if not matches_query(title, query):
+    if not matches_query(title, query, exact_model=exact_model):
         return True, "irrelevante"
 
     # Whole system filter (PC Gamer / Notebook) when searching for a standalone part
@@ -201,6 +206,7 @@ def enrich_and_score_results(
     resale_price: float = 0.0,
     exclude_words: Optional[List[str]] = None,
     only_parts: bool = True,
+    exact_model: bool = False,
 ) -> Dict[str, Any]:
     filtered = []
     rejected_count = 0
@@ -214,6 +220,7 @@ def enrich_and_score_results(
             max_price=max_price,
             exclude_words=exclude_words,
             only_parts=only_parts,
+            exact_model=exact_model,
         )
         if rej:
             rejected_count += 1
@@ -222,20 +229,20 @@ def enrich_and_score_results(
             continue
         filtered.append(dict(item))
 
-    # Deduplicate by (normalized title prefix + rounded price), keeping the entry with the best merchant info
+    # Deduplicate: merge Buscapé/Zoom duplicates while preserving distinct direct stores (KaBuM, Guerra Digital, CiaPC, etc.)
     deduped = []
-    seen_map: Dict[Tuple[str, int], int] = {}
+    seen_map: Dict[Tuple[str, str, int], int] = {}
     generic_merchants = {"buscape", "zoom", ""}
     for it in sorted(filtered, key=lambda x: x["price"]):
         sig_title = normalize_text(it["title"])[:46]
         sig_price = int(round(it["price"]))
-        sig = (sig_title, sig_price)
+        src_group = "mosaico" if it.get("source_id") in ("buscape", "zoom") else (it.get("source_id") or "")
+        sig = (src_group, sig_title, sig_price)
         if sig in seen_map:
             existing_idx = seen_map[sig]
             existing = deduped[existing_idx]
             ex_m = normalize_text(existing.get("merchant") or "")
             new_m = normalize_text(it.get("merchant") or "")
-            # Prefer real merchant name (e.g. "Amazon") over generic aggregator name ("Buscapé"/"Zoom")
             if ex_m in generic_merchants and new_m not in generic_merchants:
                 deduped[existing_idx] = it
             continue
