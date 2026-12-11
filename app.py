@@ -392,9 +392,29 @@ class RadarHandler(BaseHTTPRequestHandler):
         if path == "/api/webhook/keepa":
             import html as _html
             settings = db.get_all_settings()
-            name = str(body.get("name") or "Keepa Warehouse Deals").strip()
-            uri = str(body.get("uri") or "https://keepa.com/#!deals").strip()
-            raw_text = str(body.get("text") or body.get("sieve_data") or body.get("message") or "").strip()
+            qs_w = urllib.parse.parse_qs(parsed.query)
+            # Supports both PageProbe native JSON ({value1: url, value2: name, value3: text}) and generic webhooks
+            name = str(
+                body.get("name")
+                or body.get("value2")
+                or (qs_w.get("name", [""])[0])
+                or "Keepa Warehouse Deals"
+            ).strip()
+            uri = str(
+                body.get("uri")
+                or body.get("value1")
+                or (qs_w.get("uri", [""])[0])
+                or "https://keepa.com/#!deals"
+            ).strip()
+            raw_text = str(
+                body.get("text")
+                or body.get("value3")
+                or body.get("sieve_data")
+                or body.get("message")
+                or body.get("value")
+                or (qs_w.get("text", [""])[0])
+                or ""
+            ).strip()
             lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
             summary = "\n".join(f"• {ln[:110]}" for ln in lines[:6]) if lines else "Nova alteração detectada na página do Keepa!"
             first_title = lines[0][:140] if lines else f"Novo saldo em {name}"
