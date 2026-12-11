@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Radar Hardware BR v2.0 — Buscador &amp; Monitor de Revenda</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%232563eb'/><text x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='38'>⚡</text></svg>" />
-  <link rel="stylesheet" href="/styles.css?v=8" />
+  <link rel="stylesheet" href="/styles.css?v=9" />
 </head>
 <body>
   <header class="topbar">
@@ -300,9 +300,19 @@
       <div class="section-head">
         <h2>📋 Peças Monitoradas</h2>
         <div class="btn-group">
-          <span class="muted">Itens ativos rodam automaticamente em segundo plano.</span>
+          <input id="wl-filter-text" type="text" placeholder="Filtrar monitores..." style="width:170px;padding:6px 10px;font-size:0.84rem;" />
           <button id="btn-check-all-wl" type="button" class="btn btn-accent btn-sm">⚡ Checar Todos Ativos</button>
         </div>
+      </div>
+      <div id="wl-cat-bar" class="presets-row" style="margin-bottom:12px;">
+        <button type="button" class="chip chip-active" data-wl-cat="">Todas</button>
+        <button type="button" class="chip" data-wl-cat="CPU">CPU (AM4)</button>
+        <button type="button" class="chip" data-wl-cat="MOBO">Placas-Mãe</button>
+        <button type="button" class="chip" data-wl-cat="RAM">RAM DDR4</button>
+        <button type="button" class="chip" data-wl-cat="GPU">Placas de Vídeo</button>
+        <button type="button" class="chip" data-wl-cat="WC">Water Coolers</button>
+        <button type="button" class="chip" data-wl-cat="SSD">SSDs</button>
+        <button type="button" class="chip" data-wl-cat="FONTE">Fontes</button>
       </div>
       <div id="watchlists-list" class="watchlists-grid"></div>
     </section>
@@ -486,6 +496,6 @@
   </main>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/app.js?v=8"></script>
+  <script src="/app.js?v=9"></script>
 </body>
 </html>

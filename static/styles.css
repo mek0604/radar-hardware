@@ -150,6 +150,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--primary); }
   border-radius: 999px; padding: 4px 11px; font-size: 0.8rem; cursor: pointer;
 }
 .chip:hover { border-color: var(--primary); color: #fff; }
+.chip.chip-active { background: var(--primary); border-color: var(--primary); color: #fff; }
 
 .filters-grid {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));

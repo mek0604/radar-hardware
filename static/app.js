@@ -4,6 +4,7 @@ const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 const state = {
   lastSearch: null,
   watchlists: [],
+  wlCatFilter: "",
   buildItems: [],
   coupons: [],
   channels: [],
@@ -641,11 +642,30 @@ $("#wl-form").addEventListener("submit", async (e) => {
 
 function renderWatchlists() {
   const el = $("#watchlists-list");
-  if (!state.watchlists.length) {
-    el.innerHTML = `<div class="empty-state"><h3>Nenhuma peça monitorada ainda</h3><p>Cadastre acima a peça que você quer garimpar com seu preço máximo de compra.</p></div>`;
+  const txtF = ($("#wl-filter-text")?.value || "").trim().toLowerCase();
+  const catF = state.wlCatFilter || "";
+
+  const filtered = state.watchlists.filter((w) => {
+    const n = (w.name || "").toLowerCase();
+    const q = (w.query || "").toLowerCase();
+    if (txtF && !n.includes(txtF) && !q.includes(txtF)) return false;
+    if (catF) {
+      if (catF === "MOBO") return n.startsWith("mobo") || /a520|b550|b450|placa/.test(n + " " + q);
+      if (catF === "CPU") return n.startsWith("cpu") || /ryzen|core i/.test(n + " " + q);
+      if (catF === "RAM") return n.startsWith("ram") || /ddr4|ddr5|memoria/.test(n + " " + q);
+      if (catF === "GPU") return n.startsWith("gpu") || /rtx|rx |gtx/.test(n + " " + q);
+      if (catF === "WC") return n.startsWith("wc") || /water cooler/.test(n + " " + q);
+      if (catF === "SSD") return n.startsWith("ssd") || /ssd|nvme/.test(n + " " + q);
+      if (catF === "FONTE") return n.startsWith("fonte") || /fonte/.test(n + " " + q);
+    }
+    return true;
+  });
+
+  if (!filtered.length) {
+    el.innerHTML = `<div class="empty-state"><h3>Nenhum monitor encontrado nesse filtro</h3><p>Limpe a busca ou selecione "Todas" acima.</p></div>`;
     return;
   }
-  el.innerHTML = state.watchlists
+  el.innerHTML = filtered
     .map((w) => {
       const targetProfit = w.resale_price > w.max_price ? w.resale_price - w.max_price : 0;
       const qEnc = encodeURIComponent(w.query);
@@ -785,6 +805,16 @@ function renderWatchlists() {
     });
   });
 }
+
+$("#wl-filter-text").addEventListener("input", renderWatchlists);
+$$("#wl-cat-bar .chip[data-wl-cat]").forEach((ch) => {
+  ch.addEventListener("click", () => {
+    $$("#wl-cat-bar .chip").forEach((c) => c.classList.remove("chip-active"));
+    ch.classList.add("chip-active");
+    state.wlCatFilter = ch.dataset.wlCat || "";
+    renderWatchlists();
+  });
+});
 
 /* ==================== ALERTS, FEED & SAVED ==================== */
 async function loadAlerts() {
