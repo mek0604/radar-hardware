@@ -335,14 +335,9 @@ def build_quick_links(
         fb_params.append(f"maxPrice={int(max_price)}")
     fb_url = f"https://www.facebook.com/marketplace/search/?{'&'.join(fb_params)}"
 
-    # Mercado Livre (sorted by lowest price; plus used filter link)
-    ml_price_seg = ""
-    if min_price > 0 or max_price > 0:
-        pmin = int(min_price) if min_price > 0 else 0
-        pmax = int(max_price) if max_price > 0 else 0
-        ml_price_seg = f"_PriceRange_{pmin}BRL-{pmax}BRL"
-    ml_url = f"https://lista.mercadolivre.com.br/{q_slug}_OrderId_PRICE{ml_price_seg}"
-    ml_used_url = f"https://lista.mercadolivre.com.br/{q_slug}_OrderId_PRICE_ITEM*CONDITION_2230581{ml_price_seg}"
+    # Mercado Livre (clean modern URLs without deprecated broken params)
+    ml_url = f"https://lista.mercadolivre.com.br/{q_slug}_OrderId_PRICE_NoIndex_True"
+    ml_used_url = f"https://lista.mercadolivre.com.br/informatica/usado/{q_slug}_OrderId_PRICE_NoIndex_True"
 
     # Shopee BR (sorted by lowest price)
     sh_params = [f"keyword={q_pct}", "sortBy=price", "order=asc"]
@@ -366,12 +361,6 @@ def build_quick_links(
     )
     amz_used_rel_url = (
         f"https://www.amazon.com.br/s?k={q_plus}&i=warehouse-deals{amz_price_qs}"
-    )
-
-    # Mercado Livre Usados (published today = hot deals!)
-    ml_used_today_url = (
-        f"https://lista.mercadolivre.com.br/{q_slug}"
-        f"_OrderId_PRICE_ITEM*CONDITION_2230581_PublishedToday_YES{ml_price_seg}"
     )
 
     # KaBuM! & ChipArt (direct + OpenBox)
@@ -402,8 +391,7 @@ def build_quick_links(
         # Grupo: Usados & Seminovos (Garimpo)
         {"name": "Amazon Quase Novo (Menor preço)", "group": "used", "tag": "usados", "url": amz_used_price_url, "color": "#14b8a6"},
         {"name": "Amazon Quase Novo (Relevância)", "group": "used", "tag": "usados", "url": amz_used_rel_url, "color": "#0d9488"},
-        {"name": "ML Usados (Menor preço)", "group": "used", "tag": "usados", "url": ml_used_url, "color": "#eab308"},
-        {"name": "ML Usados (Publicados Hoje)", "group": "used", "tag": "usados", "url": ml_used_today_url, "color": "#f59e0b"},
+        {"name": "ML Usados (Informática)", "group": "used", "tag": "usados", "url": ml_used_url, "color": "#eab308"},
         {"name": "OLX (Mais recentes)", "group": "used", "tag": "usados", "url": olx_url, "color": "#8b5cf6"},
         {"name": "Facebook Marketplace", "group": "used", "tag": "usados", "url": fb_url, "color": "#3b82f6"},
         {"name": "KaBuM! OpenBox", "group": "used", "tag": "usados", "url": kabum_openbox_url, "color": "#fb923c"},

@@ -221,11 +221,25 @@ def run_watchlist_check(watchlist_id: int, force_notify_telegram: bool = True) -
             )
             new_alerts_created += 1
 
+    best_source = ""
+    best_title = ""
+    best_url = ""
+    if items:
+        best = items[0]
+        src = best.get("source") or ""
+        merch = best.get("merchant") or ""
+        best_source = f"{src} ({merch})" if (merch and merch.lower() != src.lower()) else (src or merch)
+        best_title = best.get("title") or ""
+        best_url = best.get("url") or ""
+
     db.update_watchlist(
         wl["id"],
         {
             "last_checked_at": int(time.time()),
             "last_lowest_price": stats["lowest_price"],
+            "last_best_source": best_source,
+            "last_best_title": best_title,
+            "last_best_url": best_url,
             "last_count": len(matching_deals),
         },
     )
@@ -239,6 +253,9 @@ def run_watchlist_check(watchlist_id: int, force_notify_telegram: bool = True) -
         "telegram_sent": telegram_sent_count,
         "lowest_price": stats["lowest_price"],
         "median_price": stats["median_price"],
+        "best_source": best_source,
+        "best_title": best_title,
+        "best_url": best_url,
         "top_deals": matching_deals[:5],
     }
 

@@ -366,6 +366,16 @@ input:focus, textarea:focus, select:focus { border-color: var(--primary); }
 .wl-meta { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; background: #0d1320; padding: 10px; border-radius: 8px; }
 .wl-meta div span { display: block; font-size: 0.72rem; color: var(--muted); }
 .wl-meta div strong { font-size: 0.92rem; }
+.wl-best-box {
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  border-radius: 8px; padding: 9px 11px;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.wl-best-title {
+  font-size: 0.82rem; color: #dbe5f4;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 
 /* Alerts & Feed */
 .subtabs { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }

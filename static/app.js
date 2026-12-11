@@ -144,8 +144,7 @@ function renderDefaultUsedLinks() {
   const defaults = [
     { name: "Amazon Quase Novo (Vitrine Oficial)", color: "#14b8a6", url: "https://www.amazon.com.br/b?ie=UTF8&node=24669725011" },
     { name: "Amazon Quase Novo — Informática", color: "#0d9488", url: "https://www.amazon.com.br/s?i=warehouse-deals&bbn=16339926011&rh=n%3A16339926011&s=price-asc-rank" },
-    { name: "ML Usados — Placas de Vídeo", color: "#eab308", url: "https://lista.mercadolivre.com.br/placa-de-video_OrderId_PRICE_ITEM*CONDITION_2230581" },
-    { name: "ML Usados — Hardware (Hoje)", color: "#f59e0b", url: "https://lista.mercadolivre.com.br/hardware_OrderId_PRICE_ITEM*CONDITION_2230581_PublishedToday_YES" },
+    { name: "ML Usados — Informática", color: "#eab308", url: "https://lista.mercadolivre.com.br/informatica/usado/_OrderId_PRICE_NoIndex_True" },
     { name: "OLX — Computadores & Peças", color: "#8b5cf6", url: `https://www.olx.com.br/${olxRegion}/computadores-e-acessorios?sf=1` },
     { name: "Facebook Marketplace — PCs", color: "#3b82f6", url: "https://www.facebook.com/marketplace/search/?query=placa%20de%20video&sortBy=creation_time_descend" },
     { name: "KaBuM! OpenBox", color: "#fb923c", url: "https://www.kabum.com.br/openbox" },
@@ -634,10 +633,18 @@ function renderWatchlists() {
       const olxUrl = `https://www.olx.com.br/${ufPart}?q=${qEnc}&sf=1${w.min_price ? `&ps=${Math.round(w.min_price)}` : ""}${w.max_price ? `&pe=${Math.round(w.max_price)}` : ""}`;
       const fbUrl = `https://www.facebook.com/marketplace/search/?query=${qEnc}&sortBy=creation_time_descend${w.min_price ? `&minPrice=${Math.round(w.min_price)}` : ""}${w.max_price ? `&maxPrice=${Math.round(w.max_price)}` : ""}`;
       const amzUsedUrl = `https://www.amazon.com.br/s?k=${qPlus}&i=warehouse-deals&s=price-asc-rank${w.min_price ? `&low-price=${Math.round(w.min_price)}` : ""}${w.max_price ? `&high-price=${Math.round(w.max_price)}` : ""}`;
-      const mlPriceSeg = (w.min_price || w.max_price) ? `_PriceRange_${Math.round(w.min_price || 0)}BRL-${Math.round(w.max_price || 0)}BRL` : "";
-      const mlUsedUrl = `https://lista.mercadolivre.com.br/${qSlug}_OrderId_PRICE_ITEM*CONDITION_2230581${mlPriceSeg}`;
-      const mlUsedTodayUrl = `https://lista.mercadolivre.com.br/${qSlug}_OrderId_PRICE_ITEM*CONDITION_2230581_PublishedToday_YES${mlPriceSeg}`;
+      const mlUsedUrl = `https://lista.mercadolivre.com.br/informatica/usado/${qSlug}_OrderId_PRICE_NoIndex_True`;
       const keepaUrl = `https://keepa.com/#!search/12-${qEnc}`;
+
+      const bestOfferHtml = w.last_lowest_price > 0
+        ? `<div class="wl-best-box">
+             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+               <span style="font-size:0.82rem;font-weight:700;color:#34d399;">🏪 Menor preço em: ${esc(w.last_best_source || "Clique em Checar Agora para atualizar loja")}</span>
+               ${w.last_best_url ? `<a class="btn btn-accent btn-sm" href="${esc(w.last_best_url)}" target="_blank" rel="noopener" style="padding:3px 9px;font-size:0.78rem;">Abrir Oferta ↗</a>` : ""}
+             </div>
+             ${w.last_best_title ? `<div class="wl-best-title" title="${esc(w.last_best_title)}">${esc(w.last_best_title)}</div>` : ""}
+           </div>`
+        : "";
 
       return `
         <div class="wl-card ${w.enabled ? "" : "disabled"}">
@@ -653,12 +660,14 @@ function renderWatchlists() {
             <div><span>Revenda Est.</span><strong>${w.resale_price ? fmtBRL(w.resale_price) : "—"}</strong></div>
             <div><span>Últ. Menor</span><strong class="${w.last_lowest_price && w.last_lowest_price <= w.max_price ? "text-green" : ""}">${w.last_lowest_price ? fmtBRL(w.last_lowest_price) : "—"}</strong></div>
           </div>
+          ${bestOfferHtml}
           <div class="muted">
             Última checagem: ${fmtDate(w.last_checked_at)}
             ${targetProfit > 0 ? ` · Lucro alvo: <b class="text-green">+${fmtBRL(targetProfit)}</b>` : ""}
           </div>
           <div class="btn-group">
             <button class="btn btn-primary btn-sm" data-wl-check="${w.id}">⚡ Checar Agora</button>
+            <button class="btn btn-ghost btn-sm" data-wl-search="${w.id}">🔍 Ver Todas Lojas</button>
             <button class="btn btn-ghost btn-sm" data-wl-toggle="${w.id}">${w.enabled ? "Pausar" : "Ativar"}</button>
             <button class="btn btn-ghost btn-sm" data-wl-edit="${w.id}">Editar</button>
             <button class="btn btn-danger btn-sm" data-wl-del="${w.id}">Excluir</button>
@@ -666,7 +675,6 @@ function renderWatchlists() {
           <div class="btn-group">
             <a class="qlink" href="${amzUsedUrl}" target="_blank" rel="noopener">♻️ Amazon Quase Novo ↗</a>
             <a class="qlink" href="${mlUsedUrl}" target="_blank" rel="noopener">♻️ ML Usados ↗</a>
-            <a class="qlink" href="${mlUsedTodayUrl}" target="_blank" rel="noopener">🔥 ML Usados Hoje ↗</a>
             <a class="qlink" href="${olxUrl}" target="_blank" rel="noopener">OLX ↗</a>
             <a class="qlink" href="${fbUrl}" target="_blank" rel="noopener">Facebook ↗</a>
             <a class="qlink" href="${keepaUrl}" target="_blank" rel="noopener">Keepa ↗</a>
@@ -683,7 +691,8 @@ function renderWatchlists() {
       try {
         const res = await api(`/api/watchlists/${id}/check`, { method: "POST" });
         if (res.ok) {
-          toast(`Checado! Menor: ${res.lowest_price ? fmtBRL(res.lowest_price) : "—"} · ${res.deals_in_target} no teto · ${res.new_alerts} novos alertas`);
+          const where = res.best_source ? ` em ${res.best_source}` : "";
+          toast(`Checado! Menor: ${res.lowest_price ? fmtBRL(res.lowest_price) + where : "—"} · ${res.deals_in_target} no teto`);
           loadWatchlists();
           loadAlerts();
         } else {
@@ -693,6 +702,22 @@ function renderWatchlists() {
         btn.disabled = false;
         btn.textContent = "⚡ Checar Agora";
       }
+    });
+  });
+
+  el.querySelectorAll("[data-wl-search]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const wl = state.watchlists.find((x) => String(x.id) === btn.dataset.wlSearch);
+      if (!wl) return;
+      $("#q-input").value = wl.query;
+      $("#f-min").value = wl.min_price || "";
+      $("#f-max").value = wl.max_price || "";
+      $("#f-resale").value = wl.resale_price || "";
+      $("#f-uf").value = wl.uf || "";
+      $("#f-exclude").value = wl.exclude_words || "";
+      $("#f-only-parts").checked = !!wl.only_parts;
+      switchTab("search");
+      runSearch(false);
     });
   });
 

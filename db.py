@@ -42,6 +42,9 @@ def init_db() -> None:
                     uf TEXT DEFAULT '',
                     last_checked_at INTEGER DEFAULT 0,
                     last_lowest_price REAL DEFAULT 0,
+                    last_best_source TEXT DEFAULT '',
+                    last_best_title TEXT DEFAULT '',
+                    last_best_url TEXT DEFAULT '',
                     last_count INTEGER DEFAULT 0,
                     created_at INTEGER NOT NULL
                 );
@@ -143,6 +146,12 @@ def init_db() -> None:
                 CREATE INDEX IF NOT EXISTS idx_coupons_posted ON coupons(posted_at DESC);
                 """
             )
+            # Safe migration for existing watchlists table (best store/title/url)
+            wl_cols = {r[1] for r in conn.execute("PRAGMA table_info(watchlists)").fetchall()}
+            for col_name in ("last_best_source", "last_best_title", "last_best_url"):
+                if col_name not in wl_cols:
+                    conn.execute(f"ALTER TABLE watchlists ADD COLUMN {col_name} TEXT DEFAULT ''")
+
             # Upgrade existing watchlists to direct stores (without Buscapé/Zoom) + ChipArt
             conn.execute(
                 "UPDATE watchlists SET sources = ? WHERE sources LIKE '%buscape%' OR sources LIKE '%zoom%'",
@@ -299,7 +308,8 @@ def update_watchlist(wid: int, payload: Dict[str, Any]) -> None:
     allowed = {
         "name", "query", "min_price", "max_price", "resale_price",
         "exclude_words", "only_parts", "sources", "interval_minutes",
-        "enabled", "uf", "last_checked_at", "last_lowest_price", "last_count",
+        "enabled", "uf", "last_checked_at", "last_lowest_price",
+        "last_best_source", "last_best_title", "last_best_url", "last_count",
     }
     fields = []
     values = []
