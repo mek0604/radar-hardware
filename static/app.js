@@ -1126,9 +1126,6 @@ async function loadSettings() {
   $("#set-tg-enabled").checked = s.telegram_enabled === "1";
   $("#set-tg-token").value = s.telegram_bot_token || "";
   $("#set-tg-chat").value = s.telegram_chat_id || "";
-  $("#set-wa-enabled").checked = s.whatsapp_enabled === "1";
-  $("#set-wa-phone").value = s.whatsapp_phone || "";
-  $("#set-wa-key").value = s.whatsapp_apikey || "";
   $("#set-default-uf").value = s.default_uf || "";
   $("#set-global-exclude").value = s.global_exclude_words || "";
   if (s.default_uf && !$("#f-uf").value) $("#f-uf").value = s.default_uf;
@@ -1140,38 +1137,6 @@ function showTgFeedback(ok, msg) {
   fb.className = `feedback ${ok ? "ok" : "err"}`;
   fb.classList.remove("hidden");
 }
-
-function showWaFeedback(ok, msg) {
-  const fb = $("#wa-feedback");
-  fb.textContent = msg;
-  fb.className = `feedback ${ok ? "ok" : "err"}`;
-  fb.classList.remove("hidden");
-}
-
-$("#whatsapp-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  await api("/api/settings", {
-    method: "POST",
-    body: JSON.stringify({
-      whatsapp_enabled: $("#set-wa-enabled").checked ? "1" : "0",
-      whatsapp_phone: $("#set-wa-phone").value.trim(),
-      whatsapp_apikey: $("#set-wa-key").value.trim(),
-    }),
-  });
-  showWaFeedback(true, "Configurações do WhatsApp salvas!");
-  toast("WhatsApp salvo!");
-});
-
-$("#btn-test-wa").addEventListener("click", async () => {
-  const res = await api("/api/whatsapp/test", {
-    method: "POST",
-    body: JSON.stringify({
-      phone: $("#set-wa-phone").value.trim(),
-      apikey: $("#set-wa-key").value.trim(),
-    }),
-  });
-  showWaFeedback(res.ok, res.message || (res.ok ? "Enviado!" : "Falha no envio."));
-});
 
 $("#settings-form").addEventListener("submit", async (e) => {
   e.preventDefault();

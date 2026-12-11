@@ -20,7 +20,6 @@ from monitor import (
     run_coupons_check,
     run_watchlist_check,
     send_telegram_message,
-    send_whatsapp_callmebot,
 )
 from scrapers import COLLECTORS, get_hardware_promos_feed, search_all_sources
 
@@ -385,18 +384,6 @@ class RadarHandler(BaseHTTPRequestHandler):
                 token,
                 chat_id,
                 "🚀 <b>Radar Hardware BR conectado!</b>\nSeus alertas de peças de PC e oportunidades de revenda vão chegar aqui automaticamente.",
-            )
-            self._send_json({"ok": ok, "message": msg})
-            return
-
-        if path == "/api/whatsapp/test":
-            settings = db.get_all_settings()
-            phone = body.get("phone") or settings.get("whatsapp_phone", "")
-            apikey = body.get("apikey") or settings.get("whatsapp_apikey", "")
-            ok, msg = send_whatsapp_callmebot(
-                phone,
-                apikey,
-                "⚡ Radar Hardware BR conectado no WhatsApp! Seus alertas de peças de PC e cupons vão chegar aqui.",
             )
             self._send_json({"ok": ok, "message": msg})
             return

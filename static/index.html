@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Radar Hardware BR v2.0 — Buscador &amp; Monitor de Revenda</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%232563eb'/><text x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='38'>⚡</text></svg>" />
-  <link rel="stylesheet" href="/styles.css?v=11" />
+  <link rel="stylesheet" href="/styles.css?v=12" />
 </head>
 <body>
   <header class="topbar">
@@ -31,7 +31,7 @@
     <button class="tab" data-tab="monitor">🤖 Monitor Automático <span id="badge-watchlists" class="tab-badge">0</span></button>
     <button class="tab" data-tab="alerts">🔔 Alertas &amp; Promos <span id="badge-alerts" class="tab-badge badge-hot hidden">0</span></button>
     <button class="tab" data-tab="builder">🧮 Montador &amp; Histórico <span id="badge-build" class="tab-badge">0</span></button>
-    <button class="tab" data-tab="settings">⚙️ Alertas &amp; Filtros</button>
+    <button class="tab" data-tab="settings">⚙️ Telegram &amp; Filtros</button>
   </nav>
 
   <main class="container">
@@ -222,14 +222,14 @@
             <label class="check"><input id="cp-hide-expired" type="checkbox" checked /> Ocultar esgotados</label>
           </div>
           <div class="btn-group">
-            <label class="check" title="Envia cupons novos das suas lojas automaticamente pro Telegram/WhatsApp configurados">
+            <label class="check" title="Envia cupons novos das suas lojas automaticamente pro seu Bot do Telegram">
               <input id="cp-fwd-tg" type="checkbox" />
-              <span>✈️ Encaminhar cupons novos p/ Telegram / WhatsApp</span>
+              <span>✈️ Encaminhar cupons novos pro meu Bot Telegram</span>
             </label>
           </div>
         </div>
         <div class="muted" style="margin-top:8px;font-size:0.82rem;">
-          🔗 <b>Cruzamento automático ativo:</b> sempre que um canal postar uma peça dos seus monitores (Mercado Livre, Shopee, Amazon, Pichau, Terabyte, etc.) abaixo do seu teto, o Radar gera alerta imediato na aba <b>🔔 Alertas</b> e envia pro seu Telegram/WhatsApp!
+          🔗 <b>Cruzamento automático ativo:</b> sempre que um canal postar uma peça dos seus monitores (Mercado Livre, Shopee, Amazon, Pichau, Terabyte, etc.) abaixo do seu teto, o Radar gera alerta imediato na aba <b>🔔 Alertas</b> e envia pro seu Telegram!
         </div>
       </div>
 
@@ -476,38 +476,6 @@
         </div>
 
         <div class="card">
-          <h2>💬 Alertas Grátis no WhatsApp (via CallMeBot)</h2>
-          <p class="muted">Opcional e 100% gratuito para uso pessoal, sem precisar rodar WhatsApp Web e sem risco de banir seu número. <i>(Dica: o Bot do Telegram continua sendo o mais instantâneo, mas você pode ativar os dois juntos!)</i></p>
-          <ol class="steps-list">
-            <li>Salve o número do bot <b>CallMeBot</b> no celular: <code>+34 644 71 98 38</code> (confira se não mudou em <a href="https://www.callmebot.com/blog/free-api-whatsapp-messages/" target="_blank" rel="noopener">callmebot.com ↗</a>).</li>
-            <li>Envie pelo WhatsApp para esse contato a frase exata: <code>I allow callmebot to send me messages</code></li>
-            <li>Ele vai te responder na hora com sua <b>API Key</b>. Cole abaixo junto com seu número (<code>55 + DDD + número</code>).</li>
-          </ol>
-
-          <form id="whatsapp-form" class="settings-form">
-            <label class="check">
-              <input id="set-wa-enabled" type="checkbox" />
-              <span><b>Ativar envio de alertas no WhatsApp (CallMeBot)</b></span>
-            </label>
-            <div class="filters-grid" style="margin-bottom:0;">
-              <label class="field">
-                <span>Seu WhatsApp (55 + DDD + Número)</span>
-                <input id="set-wa-phone" type="text" placeholder="Ex.: 5581999999999" />
-              </label>
-              <label class="field">
-                <span>API Key do CallMeBot</span>
-                <input id="set-wa-key" type="password" placeholder="Ex.: 1234567" autocomplete="off" />
-              </label>
-            </div>
-            <div class="btn-group">
-              <button type="submit" class="btn btn-primary">💾 Salvar WhatsApp</button>
-              <button id="btn-test-wa" type="button" class="btn btn-accent">💬 Testar WhatsApp</button>
-            </div>
-            <div id="wa-feedback" class="feedback hidden"></div>
-          </form>
-        </div>
-
-        <div class="card">
           <h2>🛡️ Filtros Globais Anti-Lixo &amp; Região</h2>
           <p class="muted">Anúncios contendo qualquer uma destas palavras são descartados automaticamente (a menos que você digite a palavra na busca).</p>
           <div class="settings-form">
@@ -530,6 +498,6 @@
   </main>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/app.js?v=11"></script>
+  <script src="/app.js?v=12"></script>
 </body>
 </html>

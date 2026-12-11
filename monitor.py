@@ -56,50 +56,12 @@ def send_telegram_message(
         return False, str(e)
 
 
-def send_whatsapp_callmebot(
-    phone: str,
-    apikey: str,
-    text_plain: str,
-) -> Tuple[bool, str]:
+def notify_user_channels(settings: Dict[str, str], html_msg: str, plain_msg: str = "") -> Tuple[bool, bool]:
     """
-    Free personal WhatsApp alerts via CallMeBot (zero cost, lightweight HTTP GET).
-    Phone format: country code + DDD + number (e.g. 5581999999999).
-    """
-    clean_phone = "".join(ch for ch in (phone or "") if ch.isdigit())
-    clean_key = (apikey or "").strip()
-    if not clean_phone or not clean_key:
-        return False, "Telefone (com 55+DDD) ou API Key do CallMeBot não configurado."
-
-    qs = urllib.parse.urlencode(
-        {
-            "phone": clean_phone,
-            "text": text_plain[:900],
-            "apikey": clean_key,
-        }
-    )
-    url = f"https://api.callmebot.com/whatsapp.php?{qs}"
-    req = urllib.request.Request(url, headers={"User-Agent": "RadarHardwareBR/2.0"})
-    try:
-        with urllib.request.urlopen(req, timeout=12) as resp:
-            body = resp.read().decode("utf-8", errors="ignore")
-            if resp.status == 200 and ("queued" in body.lower() or "message" in body.lower() or "sent" in body.lower()):
-                return True, "Mensagem enviada para o WhatsApp!"
-            if "apikey is invalid" in body.lower():
-                return False, "API Key do CallMeBot inválida. Verifique a chave recebida no WhatsApp."
-            return True, f"Enviado ({body.strip()[:80]})"
-    except urllib.error.HTTPError as e:
-        return False, f"HTTP {e.code} do CallMeBot"
-    except Exception as e:
-        return False, str(e)
-
-
-def notify_user_channels(settings: Dict[str, str], html_msg: str, plain_msg: str) -> Tuple[bool, bool]:
-    """
-    Dispatches alert to Telegram Bot and/or WhatsApp (CallMeBot) when enabled.
-    Returns (telegram_sent, whatsapp_sent).
+    Dispatches alert to the user's Telegram Bot when enabled.
+    Returns (telegram_sent, False).
     """
     tg_ok = False
-    wa_ok = False
     if (
         settings.get("telegram_enabled") == "1"
         and settings.get("telegram_bot_token")
@@ -108,15 +70,7 @@ def notify_user_channels(settings: Dict[str, str], html_msg: str, plain_msg: str
         tg_ok, _ = send_telegram_message(
             settings["telegram_bot_token"], settings["telegram_chat_id"], html_msg
         )
-    if (
-        settings.get("whatsapp_enabled") == "1"
-        and settings.get("whatsapp_phone")
-        and settings.get("whatsapp_apikey")
-    ):
-        wa_ok, _ = send_whatsapp_callmebot(
-            settings["whatsapp_phone"], settings["whatsapp_apikey"], plain_msg
-        )
-    return tg_ok, wa_ok
+    return tg_ok, False
 
 
 def detect_telegram_chat_id(bot_token: str) -> Tuple[bool, str, str]:
