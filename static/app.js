@@ -169,6 +169,32 @@ $("#btn-promote-watchlist").addEventListener("click", () => {
   toast("Dados copiados para o Monitor! Ajuste seu teto e clique em Salvar.");
 });
 
+function renderDefaultUsedLinks() {
+  const uf = ($("#f-uf")?.value || state.settings.default_uf || "").trim().toLowerCase();
+  const olxRegion = uf.length === 2 ? `estado-${uf}` : "brasil";
+  const defaults = [
+    { name: "Amazon Quase Novo (Vitrine Oficial)", color: "#14b8a6", url: "https://www.amazon.com.br/b?ie=UTF8&node=24669725011" },
+    { name: "Amazon Quase Novo — Informática", color: "#0d9488", url: "https://www.amazon.com.br/s?i=warehouse-deals&bbn=16339926011&rh=n%3A16339926011&s=price-asc-rank" },
+    { name: "ML Usados — Placas de Vídeo", color: "#eab308", url: "https://lista.mercadolivre.com.br/placa-de-video_OrderId_PRICE_ITEM*CONDITION_2230581" },
+    { name: "ML Usados — Hardware (Hoje)", color: "#f59e0b", url: "https://lista.mercadolivre.com.br/hardware_OrderId_PRICE_ITEM*CONDITION_2230581_PublishedToday_YES" },
+    { name: "OLX — Computadores & Peças", color: "#8b5cf6", url: `https://www.olx.com.br/${olxRegion}/computadores-e-acessorios?sf=1` },
+    { name: "Facebook Marketplace — PCs", color: "#3b82f6", url: "https://www.facebook.com/marketplace/search/?query=placa%20de%20video&sortBy=creation_time_descend" },
+    { name: "KaBuM! OpenBox", color: "#fb923c", url: "https://www.kabum.com.br/openbox" },
+  ];
+  const el = $("#used-links-list");
+  if (el) {
+    el.innerHTML = defaults
+      .map(
+        (l) =>
+          `<a class="qlink" href="${esc(l.url)}" target="_blank" rel="noopener">
+            <span class="qdot" style="background:${esc(l.color)}"></span>
+            ${esc(l.name)} ↗
+          </a>`
+      )
+      .join("");
+  }
+}
+
 function renderSearchResults(data) {
   // 1. Dedicated Used & OpenBox links + Other Stores links
   const allLinks = data.quick_links || [];
@@ -184,9 +210,9 @@ function renderSearchResults(data) {
   const usedBox = $("#used-links-box");
   if (usedLinks.length) {
     $("#used-links-list").innerHTML = usedLinks.map(renderLinkPill).join("");
+    const sub = $("#used-links-subtitle");
+    if (sub) sub.textContent = `Filtrado para "${data.query}" com sua faixa de preço e ordenado por menor preço / publicados hoje`;
     usedBox.classList.remove("hidden");
-  } else {
-    usedBox.classList.add("hidden");
   }
 
   const qlBox = $("#quick-links-box");
@@ -793,7 +819,9 @@ $("#btn-save-filters").addEventListener("click", async () => {
 
 /* ==================== INIT ==================== */
 (async function init() {
+  renderDefaultUsedLinks();
   await Promise.all([refreshHealth(), loadWatchlists(), loadAlerts(), loadSettings()]);
+  renderDefaultUsedLinks();
   setInterval(() => {
     refreshHealth();
     loadAlerts();

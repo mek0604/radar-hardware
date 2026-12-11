@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Radar Hardware BR — Buscador &amp; Monitor de Revenda</title>
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/styles.css?v=2" />
 </head>
 <body>
   <header class="topbar">
@@ -95,10 +95,10 @@
       </div>
 
       <!-- Dedicated Used & OpenBox Bar (Amazon Quase Novo, ML Usados, OLX, Facebook, KaBuM OpenBox) -->
-      <div id="used-links-box" class="card used-card hidden">
+      <div id="used-links-box" class="card used-card">
         <div class="card-header-inline">
           <h3>♻️ Garimpo de Usados &amp; Seminovos (Amazon Quase Novo, ML Usados, OLX, Facebook)</h3>
-          <span class="muted">Abre já filtrado por usados, sua faixa de preço e ordenado por menor preço / publicados hoje</span>
+          <span id="used-links-subtitle" class="muted">Vitrines de usados de informática (ao buscar uma peça, os botões filtram automaticamente pelo seu termo e preço)</span>
         </div>
         <div id="used-links-list" class="quick-links"></div>
       </div>
@@ -340,6 +340,6 @@
   </main>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/app.js"></script>
+  <script src="/app.js?v=2"></script>
 </body>
 </html>
