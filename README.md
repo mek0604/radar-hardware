@@ -13,7 +13,8 @@ O painel abrirá automaticamente em **http://127.0.0.1:8765**.
    - Consulta em paralelo **KaBuM! (preço PIX)**, **Buscapé** e **Zoom** (agregando Amazon, Mercado Livre, Magazine Luiza, Casas Bahia, Shopee e Fast Shop), **WAZ Hardware** e **Gatry Promoções**.
    - **Filtro inteligente de hardware ("Só peça avulsa"):** remove automaticamente *PC Gamer completo*, *Notebooks*, *suportes*, *adaptadores*, *sucata/defeito* e *caixas vazias* que poluem o menor preço.
    - **Calculadora de Margem de Revenda:** calcula lucro bruto e margem (%) em cima da sua estimativa de revenda (ou da mediana do mercado).
-   - **Radar Direto em 1 Clique:** gera links já filtrados por preço mínimo/máximo, estado (UF) e ordenação por mais recente/menor preço para **OLX**, **Facebook Marketplace**, **Mercado Livre (e ML Usados)**, **Shopee**, **Amazon BR**, **Keepa BR**, **Pichau**, **Terabyte** e **Pelando**.
+   - **♻️ Garimpo de Usados & Seminovos:** seção dedicada com links pré-filtrados por sua faixa de preço para **Amazon Quase Novo** (Usado Como Novo / Muito Bom vendidos pela Amazon), **Mercado Livre Usados** (Menor Preço e **Publicados Hoje**), **OLX** (com UF e ordenação por mais recente), **Facebook Marketplace** e **KaBuM! OpenBox**.
+   - **Radar Direto em 1 Clique:** também abre **Mercado Livre**, **Shopee**, **Amazon BR**, **Keepa BR**, **Pichau**, **Terabyte** e **Pelando**.
 
 2. **Monitor Automático + Alertas Grátis no Telegram:**
    - Cadastre peças com seu **teto de compra** e **preço médio de revenda**.

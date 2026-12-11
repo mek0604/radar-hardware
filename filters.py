@@ -345,8 +345,30 @@ def build_quick_links(
         sh_params.append(f"maxPrice={int(max_price)}")
     shopee_url = f"https://shopee.com.br/search?{'&'.join(sh_params)}"
 
-    # Amazon BR (sorted by lowest price)
-    amz_url = f"https://www.amazon.com.br/s?k={q_plus}&s=price-asc-rank"
+    # Amazon BR (new + Amazon Quase Novo / Warehouse Deals)
+    amz_price_params = []
+    if min_price > 0:
+        amz_price_params.append(f"low-price={int(min_price)}")
+    if max_price > 0:
+        amz_price_params.append(f"high-price={int(max_price)}")
+    amz_price_qs = ("&" + "&".join(amz_price_params)) if amz_price_params else ""
+
+    amz_url = f"https://www.amazon.com.br/s?k={q_plus}&s=price-asc-rank{amz_price_qs}"
+    amz_used_price_url = (
+        f"https://www.amazon.com.br/s?k={q_plus}&i=warehouse-deals&s=price-asc-rank{amz_price_qs}"
+    )
+    amz_used_rel_url = (
+        f"https://www.amazon.com.br/s?k={q_plus}&i=warehouse-deals{amz_price_qs}"
+    )
+
+    # Mercado Livre Usados (published today = hot deals!)
+    ml_used_today_url = (
+        f"https://lista.mercadolivre.com.br/{q_slug}"
+        f"_OrderId_PRICE_ITEM*CONDITION_2230581_PublishedToday_YES{ml_price_seg}"
+    )
+
+    # KaBuM! OpenBox
+    kabum_openbox_url = "https://www.kabum.com.br/openbox"
 
     # Keepa BR (price history on Amazon BR - domain 12)
     keepa_url = f"https://keepa.com/#!search/12-{q_pct}"
@@ -359,14 +381,20 @@ def build_quick_links(
     pelando_url = f"https://www.pelando.com.br/busca/{q_slug}"
 
     return [
-        {"name": "OLX (Mais recentes)", "tag": "usados", "url": olx_url, "color": "#8b5cf6"},
-        {"name": "Facebook Marketplace", "tag": "usados", "url": fb_url, "color": "#3b82f6"},
-        {"name": "Mercado Livre (Menor preço)", "tag": "marketplace", "url": ml_url, "color": "#eab308"},
-        {"name": "ML Usados (Garimpo)", "tag": "usados", "url": ml_used_url, "color": "#ca8a04"},
-        {"name": "Shopee (Menor preço)", "tag": "marketplace", "url": shopee_url, "color": "#f97316"},
-        {"name": "Amazon BR", "tag": "loja", "url": amz_url, "color": "#0ea5e9"},
-        {"name": "Keepa BR (Histórico)", "tag": "historico", "url": keepa_url, "color": "#10b981"},
-        {"name": "Pichau", "tag": "hardware", "url": pichau_url, "color": "#ef4444"},
-        {"name": "TerabyteShop", "tag": "hardware", "url": terabyte_url, "color": "#f43f5e"},
-        {"name": "Pelando (Cupons)", "tag": "promos", "url": pelando_url, "color": "#22c55e"},
+        # Grupo: Usados & Seminovos (Garimpo)
+        {"name": "Amazon Quase Novo (Menor preço)", "group": "used", "tag": "usados", "url": amz_used_price_url, "color": "#14b8a6"},
+        {"name": "Amazon Quase Novo (Relevância)", "group": "used", "tag": "usados", "url": amz_used_rel_url, "color": "#0d9488"},
+        {"name": "ML Usados (Menor preço)", "group": "used", "tag": "usados", "url": ml_used_url, "color": "#eab308"},
+        {"name": "ML Usados (Publicados Hoje)", "group": "used", "tag": "usados", "url": ml_used_today_url, "color": "#f59e0b"},
+        {"name": "OLX (Mais recentes)", "group": "used", "tag": "usados", "url": olx_url, "color": "#8b5cf6"},
+        {"name": "Facebook Marketplace", "group": "used", "tag": "usados", "url": fb_url, "color": "#3b82f6"},
+        {"name": "KaBuM! OpenBox", "group": "used", "tag": "usados", "url": kabum_openbox_url, "color": "#fb923c"},
+        # Grupo: Lojas & Histórico
+        {"name": "Mercado Livre (Todos)", "group": "new", "tag": "marketplace", "url": ml_url, "color": "#ca8a04"},
+        {"name": "Shopee (Menor preço)", "group": "new", "tag": "marketplace", "url": shopee_url, "color": "#f97316"},
+        {"name": "Amazon BR (Novos)", "group": "new", "tag": "loja", "url": amz_url, "color": "#0ea5e9"},
+        {"name": "Keepa BR (Histórico)", "group": "new", "tag": "historico", "url": keepa_url, "color": "#10b981"},
+        {"name": "Pichau", "group": "new", "tag": "hardware", "url": pichau_url, "color": "#ef4444"},
+        {"name": "TerabyteShop", "group": "new", "tag": "hardware", "url": terabyte_url, "color": "#f43f5e"},
+        {"name": "Pelando (Cupons)", "group": "new", "tag": "promos", "url": pelando_url, "color": "#22c55e"},
     ]

@@ -15,6 +15,7 @@
   "content_scripts": [
     {
       "matches": [
+        "https://www.amazon.com.br/*",
         "https://*.olx.com.br/*",
         "https://www.facebook.com/marketplace/*",
         "https://lista.mercadolivre.com.br/*",

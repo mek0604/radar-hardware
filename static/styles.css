@@ -173,6 +173,11 @@ input:focus, textarea:focus, select:focus { border-color: var(--primary); }
 }
 .qlink:hover { text-decoration: none; border-color: #60a5fa; transform: translateY(-1px); }
 .qlink .qdot { width: 8px; height: 8px; border-radius: 50%; }
+.used-card {
+  border-color: rgba(20, 184, 166, 0.45);
+  background: linear-gradient(180deg, rgba(20, 184, 166, 0.08), var(--surface) 60%);
+}
+.used-card h3 { color: #5eead4; }
 
 /* Stats */
 .stats-grid {

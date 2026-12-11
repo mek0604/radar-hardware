@@ -170,19 +170,32 @@ $("#btn-promote-watchlist").addEventListener("click", () => {
 });
 
 function renderSearchResults(data) {
-  // 1. Quick links (OLX, Facebook, ML, Shopee, Keepa, Pichau, Terabyte)
+  // 1. Dedicated Used & OpenBox links + Other Stores links
+  const allLinks = data.quick_links || [];
+  const usedLinks = allLinks.filter((l) => l.group === "used" || l.tag === "usados");
+  const newLinks = allLinks.filter((l) => l.group !== "used" && l.tag !== "usados");
+
+  const renderLinkPill = (l) =>
+    `<a class="qlink" href="${esc(l.url)}" target="_blank" rel="noopener">
+      <span class="qdot" style="background:${esc(l.color)}"></span>
+      ${esc(l.name)} ↗
+    </a>`;
+
+  const usedBox = $("#used-links-box");
+  if (usedLinks.length) {
+    $("#used-links-list").innerHTML = usedLinks.map(renderLinkPill).join("");
+    usedBox.classList.remove("hidden");
+  } else {
+    usedBox.classList.add("hidden");
+  }
+
   const qlBox = $("#quick-links-box");
-  const qlList = $("#quick-links-list");
-  qlList.innerHTML = (data.quick_links || [])
-    .map(
-      (l) =>
-        `<a class="qlink" href="${esc(l.url)}" target="_blank" rel="noopener">
-          <span class="qdot" style="background:${esc(l.color)}"></span>
-          ${esc(l.name)} ↗
-        </a>`
-    )
-    .join("");
-  qlBox.classList.remove("hidden");
+  if (newLinks.length) {
+    $("#quick-links-list").innerHTML = newLinks.map(renderLinkPill).join("");
+    qlBox.classList.remove("hidden");
+  } else {
+    qlBox.classList.add("hidden");
+  }
 
   // 2. KPI Stats
   const st = data.stats || {};
@@ -444,9 +457,15 @@ function renderWatchlists() {
     .map((w) => {
       const targetProfit = w.resale_price > w.max_price ? w.resale_price - w.max_price : 0;
       const qEnc = encodeURIComponent(w.query);
+      const qPlus = w.query.trim().replace(/\s+/g, "+");
+      const qSlug = w.query.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
       const ufPart = w.uf ? `estado-${w.uf.toLowerCase()}` : "brasil";
       const olxUrl = `https://www.olx.com.br/${ufPart}?q=${qEnc}&sf=1${w.min_price ? `&ps=${Math.round(w.min_price)}` : ""}${w.max_price ? `&pe=${Math.round(w.max_price)}` : ""}`;
       const fbUrl = `https://www.facebook.com/marketplace/search/?query=${qEnc}&sortBy=creation_time_descend${w.min_price ? `&minPrice=${Math.round(w.min_price)}` : ""}${w.max_price ? `&maxPrice=${Math.round(w.max_price)}` : ""}`;
+      const amzUsedUrl = `https://www.amazon.com.br/s?k=${qPlus}&i=warehouse-deals&s=price-asc-rank${w.min_price ? `&low-price=${Math.round(w.min_price)}` : ""}${w.max_price ? `&high-price=${Math.round(w.max_price)}` : ""}`;
+      const mlPriceSeg = (w.min_price || w.max_price) ? `_PriceRange_${Math.round(w.min_price || 0)}BRL-${Math.round(w.max_price || 0)}BRL` : "";
+      const mlUsedUrl = `https://lista.mercadolivre.com.br/${qSlug}_OrderId_PRICE_ITEM*CONDITION_2230581${mlPriceSeg}`;
+      const mlUsedTodayUrl = `https://lista.mercadolivre.com.br/${qSlug}_OrderId_PRICE_ITEM*CONDITION_2230581_PublishedToday_YES${mlPriceSeg}`;
       const keepaUrl = `https://keepa.com/#!search/12-${qEnc}`;
 
       return `
@@ -474,6 +493,9 @@ function renderWatchlists() {
             <button class="btn btn-danger btn-sm" data-wl-del="${w.id}">Excluir</button>
           </div>
           <div class="btn-group">
+            <a class="qlink" href="${amzUsedUrl}" target="_blank" rel="noopener">♻️ Amazon Quase Novo ↗</a>
+            <a class="qlink" href="${mlUsedUrl}" target="_blank" rel="noopener">♻️ ML Usados ↗</a>
+            <a class="qlink" href="${mlUsedTodayUrl}" target="_blank" rel="noopener">🔥 ML Usados Hoje ↗</a>
             <a class="qlink" href="${olxUrl}" target="_blank" rel="noopener">OLX ↗</a>
             <a class="qlink" href="${fbUrl}" target="_blank" rel="noopener">Facebook ↗</a>
             <a class="qlink" href="${keepaUrl}" target="_blank" rel="noopener">Keepa ↗</a>

@@ -21,16 +21,22 @@
 
   function getSiteName() {
     const h = location.hostname;
+    if (h.includes("amazon")) {
+      const isWarehouse = location.search.includes("warehouse-deals") || location.href.includes("24669725011");
+      return isWarehouse ? "Amazon Quase Novo" : "Amazon BR";
+    }
     if (h.includes("olx")) return "OLX";
     if (h.includes("facebook")) return "Facebook Marketplace";
-    if (h.includes("mercadolivre")) return "Mercado Livre";
+    if (h.includes("mercadolivre")) {
+      return location.href.includes("CONDITION_2230581") ? "Mercado Livre Usados" : "Mercado Livre";
+    }
     if (h.includes("shopee")) return "Shopee";
     return h;
   }
 
   function getCurrentQuery() {
     const sp = new URLSearchParams(location.search);
-    return sp.get("q") || sp.get("query") || sp.get("keyword") || "";
+    return sp.get("k") || sp.get("q") || sp.get("query") || sp.get("keyword") || "";
   }
 
   async function loadReference() {
@@ -61,7 +67,77 @@
     document.body.appendChild(bar);
   }
 
-  function decorateLinks() {
+  function attachButton(container, info, badWords, maxTarget, refResale) {
+    if (!container || container.dataset.radarProcessed) return;
+    const { title, price, url, site, fullText, isUsedBadge } = info;
+    if (!price || !title || !url) return;
+    container.dataset.radarProcessed = "1";
+
+    const tNorm = norm(fullText || title);
+    const badHit = badWords.find((w) => w.length >= 3 && tNorm.includes(w));
+
+    if (badHit) {
+      container.style.opacity = "0.38";
+      container.style.outline = "2px dashed #ef4444";
+    } else if ((maxTarget > 0 && price <= maxTarget) || (refResale > 0 && price <= refResale * 0.8)) {
+      container.style.outline = "2px solid #22c55e";
+      container.style.borderRadius = "8px";
+    } else if (isUsedBadge) {
+      container.style.outline = "2px solid #14b8a6";
+      container.style.borderRadius = "8px";
+    }
+
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "margin-top:6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;z-index:5;position:relative;";
+
+    if (isUsedBadge && !badHit) {
+      const tag = document.createElement("span");
+      tag.textContent = `♻️ ${isUsedBadge}`;
+      tag.style.cssText =
+        "padding:2px 7px;border-radius:5px;background:#0f766e;color:#ccfbf1;font:700 11px system-ui,sans-serif;";
+      wrap.appendChild(tag);
+    }
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = badHit ? `⚠️ ${badHit}` : "⚡ Salvar no Radar";
+    btn.style.cssText =
+      "padding:4px 9px;border-radius:6px;border:1px solid #334155;" +
+      "background:#1e293b;color:#f8fafc;font:600 11px system-ui,sans-serif;cursor:pointer;";
+    btn.addEventListener("click", async (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      btn.textContent = "Enviando...";
+      try {
+        const resp = await fetch(`${RADAR_URL}/api/saved`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: title.slice(0, 150),
+            price,
+            resale_price: refResale,
+            source: site,
+            merchant: isUsedBadge ? `${site} (${isUsedBadge})` : site,
+            url,
+            send_telegram: true,
+            notes: "Enviado pela Extensão Radar",
+          }),
+        });
+        if (resp.ok) {
+          btn.textContent = "✅ Salvo + Telegram!";
+          btn.style.background = "#059669";
+        } else {
+          btn.textContent = "Erro ao salvar";
+        }
+      } catch (_) {
+        btn.textContent = "Radar local desligado";
+      }
+    });
+    wrap.appendChild(btn);
+    container.appendChild(wrap);
+  }
+
+  function decoratePage() {
     const site = getSiteName();
     const badWords = (refData.exclude_words && refData.exclude_words.length)
       ? refData.exclude_words.map(norm)
@@ -71,73 +147,100 @@
       ? Number(refData.watchlist.resale_price)
       : Number(refData.median_ref || 0);
 
-    // Generic card selector covering OLX, Facebook Marketplace, ML, Shopee listing anchors
-    const anchors = document.querySelectorAll(
-      'a[href*="/item/"], a[href*="/marketplace/item/"], a[href*="mercadolivre.com.br/MLB"], a[href*="produto.mercadolivre"], a[data-ds-component="DS-NewAdCard-Link"], a[href*="-i."]'
-    );
+    const h = location.hostname;
 
+    // 1. Amazon BR (including Amazon Quase Novo / Warehouse Deals)
+    if (h.includes("amazon")) {
+      document.querySelectorAll('div[data-component-type="s-search-result"]').forEach((card) => {
+        if (card.dataset.radarProcessed) return;
+        const linkEl = card.querySelector('h2 a, a.a-link-normal[href*="/dp/"]');
+        const titleEl = card.querySelector("h2");
+        const txt = card.innerText || "";
+        const price = parseBRL(txt);
+        if (!linkEl || !titleEl || !price) return;
+
+        let usedBadge = "";
+        const tLow = norm(txt);
+        if (tLow.includes("usado - como novo") || tLow.includes("como novo")) usedBadge = "Usado - Como Novo";
+        else if (tLow.includes("usado - muito bom") || tLow.includes("muito bom")) usedBadge = "Usado - Muito Bom";
+        else if (tLow.includes("usado - bom") || tLow.includes("quase novo") || location.search.includes("warehouse-deals")) usedBadge = "Amazon Quase Novo";
+
+        attachButton(
+          card,
+          {
+            title: titleEl.innerText.trim(),
+            price,
+            url: linkEl.href,
+            site,
+            fullText: txt,
+            isUsedBadge: usedBadge,
+          },
+          badWords,
+          maxTarget,
+          refResale
+        );
+      });
+      return;
+    }
+
+    // 2. Mercado Livre (Novos & Usados)
+    if (h.includes("mercadolivre")) {
+      document.querySelectorAll("li.ui-search-layout__item, div.poly-card").forEach((card) => {
+        if (card.dataset.radarProcessed) return;
+        const linkEl = card.querySelector("a.poly-component__title, a.ui-search-link, h2 a, h3 a");
+        const txt = card.innerText || "";
+        const price = parseBRL(txt);
+        if (!linkEl || !price) return;
+        const isUsed = norm(txt).includes("usado") || location.href.includes("CONDITION_2230581");
+        attachButton(
+          card,
+          {
+            title: linkEl.innerText.trim(),
+            price,
+            url: linkEl.href,
+            site,
+            fullText: txt,
+            isUsedBadge: isUsed ? "ML Usado" : "",
+          },
+          badWords,
+          maxTarget,
+          refResale
+        );
+      });
+      return;
+    }
+
+    // 3. OLX, Facebook Marketplace & Shopee
+    const anchors = document.querySelectorAll(
+      'a[href*="/item/"], a[href*="/marketplace/item/"], a[data-ds-component="DS-NewAdCard-Link"], a[href*="-i."]'
+    );
     anchors.forEach((a) => {
-      if (a.dataset.radarProcessed) return;
       const card = a.closest("section, article, li, div") || a;
+      if (card.dataset.radarProcessed) return;
       const txt = card.innerText || a.innerText || "";
       const price = parseBRL(txt);
       if (!price || txt.length < 12) return;
-      a.dataset.radarProcessed = "1";
-
-      const titleLine = txt.split("\n").map((l) => l.trim()).find((l) => l.length > 8 && !l.startsWith("R$")) || txt.slice(0, 80);
-      const tNorm = norm(txt);
-
-      // Dim junk / defective listings
-      const badHit = badWords.find((w) => w.length >= 3 && tNorm.includes(w));
-      if (badHit) {
-        card.style.opacity = "0.38";
-        card.style.outline = "2px dashed #ef4444";
-      } else if ((maxTarget > 0 && price <= maxTarget) || (refResale > 0 && price <= refResale * 0.8)) {
-        card.style.outline = "2px solid #22c55e";
-        card.style.borderRadius = "8px";
-      }
-
-      // Add compact 1-click button to save & send to Telegram
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.textContent = badHit ? `⚠️ ${badHit}` : "⚡ Salvar no Radar";
-      btn.style.cssText =
-        "margin-top:4px;padding:3px 8px;border-radius:6px;border:1px solid #334155;" +
-        "background:#1e293b;color:#f8fafc;font:600 11px system-ui,sans-serif;cursor:pointer;z-index:5;position:relative;";
-      btn.addEventListener("click", async (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        btn.textContent = "Enviando...";
-        try {
-          const resp = await fetch(`${RADAR_URL}/api/saved`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              title: titleLine.slice(0, 140),
-              price,
-              resale_price: refResale,
-              source: site,
-              merchant: site,
-              url: a.href,
-              send_telegram: true,
-              notes: "Enviado pela Extensão Chrome",
-            }),
-          });
-          if (resp.ok) {
-            btn.textContent = "✅ Salvo + Telegram!";
-            btn.style.background = "#059669";
-          } else {
-            btn.textContent = "Erro ao salvar";
-          }
-        } catch (_) {
-          btn.textContent = "Radar local desligado";
-        }
-      });
-      a.parentElement && a.parentElement.appendChild(btn);
+      const titleLine =
+        txt.split("\n").map((l) => l.trim()).find((l) => l.length > 8 && !l.startsWith("R$")) ||
+        txt.slice(0, 80);
+      attachButton(
+        card,
+        {
+          title: titleLine,
+          price,
+          url: a.href,
+          site,
+          fullText: txt,
+          isUsedBadge: site === "OLX" || site === "Facebook Marketplace" ? "Usado" : "",
+        },
+        badWords,
+        maxTarget,
+        refResale
+      );
     });
   }
 
   injectBar();
-  loadReference().then(decorateLinks);
-  setInterval(decorateLinks, 2500);
+  loadReference().then(decoratePage);
+  setInterval(decoratePage, 2500);
 })();
