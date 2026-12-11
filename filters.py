@@ -50,8 +50,8 @@ ACCESSORY_WORDS = [
 STOPWORDS = {
     "de", "da", "do", "das", "dos", "para", "com", "sem", "em", "no", "na",
     "placa", "memoria", "processador", "fonte", "gabinete", "cooler", "novo",
-    "usado", "original", "gamer", "pc", "gb", "tb", "mhz", "ddr", "amd",
-    "intel", "nvidia", "geforce", "radeon", "mae", "video",
+    "usado", "original", "gamer", "gaming", "pc", "gb", "tb", "mhz", "ddr", "amd",
+    "intel", "nvidia", "geforce", "radeon", "mae", "video", "series", "edition",
 }
 
 
@@ -128,10 +128,11 @@ def matches_query(title: str, query: str, exact_model: bool = False) -> bool:
                 if re.search(rf"(?<![0-9]){re.escape(tok)}\s+(?:ti|super|xt)\b", t_norm) and not re.search(rf"{re.escape(tok)}\s*(?:ti|super|xt)", q_norm):
                     return False
 
-    if not strict and soft:
-        hits = sum(1 for tok in soft if tok in t_norm)
-        if hits < max(1, (len(soft) + 1) // 2):
-            return False
+    # Also require meaningful brand / model-line tokens (e.g. asus, tuf, aorus, elite, msi, kingston, wifi, white)
+    if soft:
+        for tok in soft:
+            if tok not in t_norm and tok not in t_compact:
+                return False
 
     return True
 
