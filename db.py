@@ -112,13 +112,10 @@ def init_db() -> None:
                 CREATE INDEX IF NOT EXISTS idx_alerts_created ON alerts(created_at DESC);
                 """
             )
-            # Upgrade existing watchlists from old 5-source default to all 10 live sources
+            # Upgrade existing watchlists to direct stores (without Buscapé/Zoom) + ChipArt
             conn.execute(
-                "UPDATE watchlists SET sources = ? WHERE sources = ?",
-                (
-                    "kabum,guerradigital,ciapc,waz,ibyte,fujioka,carrefour,buscape,zoom,gatry",
-                    "kabum,buscape,zoom,waz,gatry",
-                ),
+                "UPDATE watchlists SET sources = ? WHERE sources LIKE '%buscape%' OR sources LIKE '%zoom%'",
+                ("kabum,chipart,guerradigital,ciapc,waz,ibyte,fujioka,carrefour,gatry",),
             )
             # Default settings
             defaults = {
@@ -232,7 +229,7 @@ def create_watchlist(payload: Dict[str, Any]) -> int:
                     float(payload.get("resale_price") or 0),
                     str(payload.get("exclude_words") or "").strip(),
                     1 if payload.get("only_parts", True) else 0,
-                    str(payload.get("sources") or "kabum,guerradigital,ciapc,waz,ibyte,fujioka,carrefour,buscape,zoom,gatry"),
+                    str(payload.get("sources") or "kabum,chipart,guerradigital,ciapc,waz,ibyte,fujioka,carrefour,gatry"),
                     max(5, int(payload.get("interval_minutes") or 15)),
                     1 if payload.get("enabled", True) else 0,
                     str(payload.get("uf") or "").strip().lower(),

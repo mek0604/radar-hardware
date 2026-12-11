@@ -116,6 +116,7 @@ function renderDefaultUsedLinks() {
     { name: "OLX — Computadores & Peças", color: "#8b5cf6", url: `https://www.olx.com.br/${olxRegion}/computadores-e-acessorios?sf=1` },
     { name: "Facebook Marketplace — PCs", color: "#3b82f6", url: "https://www.facebook.com/marketplace/search/?query=placa%20de%20video&sortBy=creation_time_descend" },
     { name: "KaBuM! OpenBox", color: "#fb923c", url: "https://www.kabum.com.br/openbox" },
+    { name: "ChipArt OpenBox", color: "#38bdf8", url: "https://www.chipart.com.br/pesquisa?t=hardware&f_departamento=openbox" },
   ];
   const el = $("#used-links-list");
   if (el) {
@@ -129,7 +130,39 @@ function renderDefaultUsedLinks() {
       )
       .join("");
   }
+
+  const favDefaults = [
+    { name: "Shopee", color: "#f97316", url: "https://shopee.com.br/" },
+    { name: "Amazon BR", color: "#0ea5e9", url: "https://www.amazon.com.br/b?node=16339926011" },
+    { name: "Mercado Livre", color: "#eab308", url: "https://www.mercadolivre.com.br/c/informatica" },
+    { name: "AliExpress", color: "#ef4444", url: "https://pt.aliexpress.com/" },
+    { name: "KaBuM!", color: "#ff6500", url: "https://www.kabum.com.br/hardware" },
+    { name: "Pichau", color: "#dc2626", url: "https://www.pichau.com.br/hardware" },
+    { name: "Terabyte", color: "#f43f5e", url: "https://www.terabyteshop.com.br/hardware" },
+    { name: "Magazine Luiza", color: "#2563eb", url: "https://www.magazineluiza.com.br/informatica/l/in/" },
+    { name: "ChipArt", color: "#38bdf8", url: "https://www.chipart.com.br/" },
+    { name: "Keepa BR (Histórico)", color: "#10b981", url: "https://keepa.com/#!deals" },
+  ];
+  const favEl = $("#quick-links-list");
+  if (favEl) {
+    favEl.innerHTML = favDefaults
+      .map(
+        (l) =>
+          `<a class="qlink" href="${esc(l.url)}" target="_blank" rel="noopener">
+            <span class="qdot" style="background:${esc(l.color)}"></span>
+            ${esc(l.name)} ↗
+          </a>`
+      )
+      .join("");
+  }
 }
+
+$("#btn-open-all-stores").addEventListener("click", () => {
+  const links = $$("#quick-links-list a.qlink").map((a) => a.href);
+  if (!links.length) return;
+  links.forEach((u) => window.open(u, "_blank", "noopener"));
+  toast(`Abrindo ${links.length} abas (se o Firefox bloquear pop-ups, clique em Permitir na barra superior).`);
+});
 
 /* ==================== SEARCH ==================== */
 async function runSearch(forceRefresh = false) {
@@ -239,9 +272,9 @@ function renderSearchResults(data) {
   const qlBox = $("#quick-links-box");
   if (newLinks.length) {
     $("#quick-links-list").innerHTML = newLinks.map(renderLinkPill).join("");
+    const qsub = $("#quick-links-subtitle");
+    if (qsub) qsub.textContent = `Links prontos buscando "${data.query}" (ordenados por menor preço)`;
     qlBox.classList.remove("hidden");
-  } else {
-    qlBox.classList.add("hidden");
   }
 
   // KPI Stats

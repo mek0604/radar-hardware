@@ -141,7 +141,68 @@ def search_kabum(query: str, limit: int = 36) -> List[Dict[str, Any]]:
     return out
 
 
-# ==================== 2. GUERRA DIGITAL (Structured JSON in data-variants) ====================
+# ==================== 2. CHIPART (Structured JSON in __NEXT_DATA__) ====================
+def search_chipart(query: str) -> List[Dict[str, Any]]:
+    url = f"https://www.chipart.com.br/pesquisa?t={quote_plus(query)}"
+    html_text = _http_get(url, timeout=10)
+    m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html_text, re.S)
+    if not m:
+        return []
+    try:
+        j = json.loads(m.group(1))
+        prods = (j.get("props") or {}).get("pageProps", {}).get("data", {}).get("search", {}).get("produtos") or []
+    except Exception:
+        return []
+
+    out: List[Dict[str, Any]] = []
+    for p in prods[:30]:
+        if not p.get("comEstoque", True):
+            continue
+        title = (p.get("nomeProduto") or "").strip()
+        if not title:
+            continue
+        pv = float(p.get("precoVenda") or 0)
+        pb = float(p.get("precoVendaBoleto") or 0)
+        old_p = float(p.get("precoDe") or 0)
+        cands = [x for x in (pv, pb) if x > 0]
+        if not cands:
+            continue
+        price = min(cands)
+        card_price = max(cands)
+
+        rel = p.get("linkProduto") or ""
+        prod_url = ("https://www.chipart.com.br" + rel) if rel.startswith("/") else (rel or "https://www.chipart.com.br")
+        img = p.get("imagemProduto") or ""
+        cat = p.get("nomeCategoria") or "Hardware"
+        is_ob = "openbox" in (title + " " + rel + " " + cat).lower()
+
+        badges = ["Em estoque"]
+        if pb > 0 and pv > 0 and pv < pb:
+            badges.insert(0, "PIX")
+        if is_ob:
+            badges.insert(0, "OpenBox")
+
+        out.append(
+            {
+                "id": f"chipart:{p.get('codigoSku') or abs(hash(prod_url)) % 10**9}",
+                "title": title,
+                "price": round(price, 2),
+                "card_price": round(card_price, 2),
+                "old_price": round(old_p, 2) if old_p > price else 0.0,
+                "source": "ChipArt",
+                "source_id": "chipart",
+                "merchant": "ChipArt Oficial",
+                "category": cat,
+                "url": prod_url,
+                "image": img,
+                "badges": badges,
+                "condition": "openbox" if is_ob else "novo",
+            }
+        )
+    return out
+
+
+# ==================== 3. GUERRA DIGITAL (Structured JSON in data-variants) ====================
 def search_guerradigital(query: str) -> List[Dict[str, Any]]:
     url = f"https://www.guerradigital.com.br/produtos?q={quote_plus(query)}"
     html_text = _http_get(url, timeout=10)
@@ -372,93 +433,7 @@ def search_carrefour(query: str) -> List[Dict[str, Any]]:
     return _search_vtex("https://www.carrefour.com.br", "Carrefour", "carrefour", "Carrefour", query, limit=24)
 
 
-# ==================== 8–9. BUSCAPÉ & ZOOM (Multi-Store Aggregators) ====================
-def _parse_mosaico_cards(html_text: str, base_url: str, source_name: str, source_id: str) -> List[Dict[str, Any]]:
-    out: List[Dict[str, Any]] = []
-    parts = html_text.split('data-testid="product-card"')
-    for chunk in parts[1:35]:
-        seg = chunk[:4500]
-
-        m_href = re.search(r'href="([^"]+)"', seg)
-        if not m_href:
-            continue
-        href = html.unescape(m_href.group(1))
-        if href.startswith("/"):
-            full_url = base_url + href
-        elif href.startswith("http"):
-            full_url = href
-        else:
-            continue
-
-        m_name = re.search(r'data-testid="product-card::name"[^>]*>(.*?)</h', seg, re.S)
-        if not m_name:
-            continue
-        title = html.unescape(re.sub(r"<[^>]+>", "", m_name.group(1))).strip()
-        if not title:
-            continue
-
-        m_price = re.search(r'data-testid="product-card::price"[^>]*>.*?<strong>(.*?)</strong>', seg, re.S)
-        if not m_price:
-            m_price = re.search(r'data-testid="product-card::price"[^>]*>(.*?)</div>', seg, re.S)
-        if not m_price:
-            continue
-        price = parse_brl_price(re.sub(r"<[^>]+>", " ", m_price.group(1)))
-        if price <= 0:
-            continue
-
-        merchant = source_name
-        m_merch = re.search(r'BestOfferMerchant[^>]*>.*?<span>(.*?)</span>', seg, re.S)
-        if not m_merch:
-            m_merch = re.search(r'aria-label="Menor preço"[^>]*>.*?<span>(.*?)</span>', seg, re.S)
-        if m_merch:
-            merchant = html.unescape(re.sub(r"<[^>]+>", "", m_merch.group(1))).strip()
-            merchant = re.sub(r"^Via\s+", "", merchant, flags=re.I).strip()
-
-        badges = []
-        m_cnt = re.search(r'data-area="store-count"[^>]*>.*?<span>(.*?)</span>', seg, re.S)
-        if m_cnt:
-            cnt_txt = html.unescape(re.sub(r"<[^>]+>", "", m_cnt.group(1))).strip()
-            if cnt_txt:
-                badges.append(cnt_txt)
-
-        img = ""
-        m_img = re.search(r'<img[^>]+src="(https://[^"]+)"', seg)
-        if m_img:
-            img = html.unescape(m_img.group(1))
-
-        out.append(
-            {
-                "id": f"{source_id}:{abs(hash(full_url)) % 10**10}",
-                "title": title,
-                "price": round(price, 2),
-                "card_price": round(price, 2),
-                "old_price": 0.0,
-                "source": source_name,
-                "source_id": source_id,
-                "merchant": merchant,
-                "category": "",
-                "url": full_url,
-                "image": img,
-                "badges": badges,
-                "condition": "novo",
-            }
-        )
-    return out
-
-
-def search_buscape(query: str) -> List[Dict[str, Any]]:
-    url = f"https://www.buscape.com.br/search?q={quote_plus(query)}"
-    html_text = _http_get(url, timeout=10)
-    return _parse_mosaico_cards(html_text, "https://www.buscape.com.br", "Buscapé", "buscape")
-
-
-def search_zoom(query: str) -> List[Dict[str, Any]]:
-    url = f"https://www.zoom.com.br/search?q={quote_plus(query)}"
-    html_text = _http_get(url, timeout=10)
-    return _parse_mosaico_cards(html_text, "https://www.zoom.com.br", "Zoom", "zoom")
-
-
-# ==================== 10. GATRY PROMOS (Community Flash Deals) ====================
+# ==================== 9. GATRY PROMOS (Community Flash Deals) ====================
 def fetch_gatry_feed(max_pages: int = 3) -> List[Dict[str, Any]]:
     cache_key = f"gatry_feed:{max_pages}"
     now = time.time()
@@ -548,27 +523,25 @@ def get_hardware_promos_feed(only_hardware: bool = True) -> List[Dict[str, Any]]
 
 ALL_SOURCE_IDS = [
     "kabum",
+    "chipart",
     "guerradigital",
     "ciapc",
     "waz",
     "ibyte",
     "fujioka",
     "carrefour",
-    "buscape",
-    "zoom",
     "gatry",
 ]
 
 COLLECTORS = {
     "kabum": ("KaBuM!", search_kabum),
+    "chipart": ("ChipArt", search_chipart),
     "guerradigital": ("Guerra Digital", search_guerradigital),
     "ciapc": ("CiaPC", search_ciapc),
     "waz": ("WAZ Hardware", search_waz),
     "ibyte": ("Ibyte", search_ibyte),
     "fujioka": ("Fujioka", search_fujioka),
     "carrefour": ("Carrefour", search_carrefour),
-    "buscape": ("Buscapé (Multi-Lojas)", search_buscape),
-    "zoom": ("Zoom (Multi-Lojas)", search_zoom),
     "gatry": ("Gatry Promos", search_gatry),
 }
 

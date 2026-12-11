@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Radar Hardware BR v2.0 — Buscador &amp; Monitor de Revenda</title>
-  <link rel="stylesheet" href="/styles.css?v=3" />
+  <link rel="stylesheet" href="/styles.css?v=4" />
 </head>
 <body>
   <header class="topbar">
@@ -12,7 +12,7 @@
       <div class="logo-badge">⚡</div>
       <div>
         <h1>Radar Hardware BR <span class="ver-tag">v2.0</span></h1>
-        <p class="subtitle">10 fontes ao vivo + Garimpo de Usados + Monitor Telegram + Calculadora de Montagem</p>
+        <p class="subtitle">Lojas diretas ao vivo + Garimpo de Usados + Monitor Telegram + Calculadora de Montagem</p>
       </div>
     </div>
     <div class="topbar-right">
@@ -39,7 +39,7 @@
         <form id="search-form" class="search-form">
           <div class="search-main-row">
             <input id="q-input" type="text" placeholder="Ex.: rtx 4060, ryzen 5 5600, placa mae b550m, ssd nvme 1tb, memoria 16gb ddr4..." autocomplete="off" required />
-            <button id="btn-search" type="submit" class="btn btn-primary">Buscar em 10 Fontes</button>
+            <button id="btn-search" type="submit" class="btn btn-primary">Buscar Agora</button>
             <button id="btn-search-refresh" type="button" class="btn btn-ghost" title="Ignorar cache e buscar ao vivo">↻ Ao Vivo</button>
           </div>
 
@@ -93,17 +93,16 @@
           </div>
 
           <div class="sources-row">
-            <span class="muted">Fontes ao vivo:</span>
+            <span class="muted">Lojas diretas ao vivo:</span>
             <div class="sources-checks" id="source-checks">
               <label class="check"><input type="checkbox" value="kabum" checked /> KaBuM!</label>
+              <label class="check"><input type="checkbox" value="chipart" checked /> ChipArt</label>
               <label class="check"><input type="checkbox" value="guerradigital" checked /> Guerra Digital</label>
               <label class="check"><input type="checkbox" value="ciapc" checked /> CiaPC</label>
               <label class="check"><input type="checkbox" value="waz" checked /> WAZ</label>
               <label class="check"><input type="checkbox" value="ibyte" checked /> Ibyte</label>
               <label class="check"><input type="checkbox" value="fujioka" checked /> Fujioka</label>
               <label class="check"><input type="checkbox" value="carrefour" checked /> Carrefour</label>
-              <label class="check"><input type="checkbox" value="buscape" checked /> Buscapé</label>
-              <label class="check"><input type="checkbox" value="zoom" checked /> Zoom</label>
               <label class="check"><input type="checkbox" value="gatry" checked /> Gatry</label>
             </div>
           </div>
@@ -119,11 +118,14 @@
         <div id="used-links-list" class="quick-links"></div>
       </div>
 
-      <!-- Other Stores & Price History (1-Click) -->
-      <div id="quick-links-box" class="card hidden">
+      <!-- Your Favorite Stores (1-Click + Open All Tabs!) -->
+      <div id="quick-links-box" class="card">
         <div class="card-header-inline">
-          <h3>🚀 Outras Lojas &amp; Histórico (1 Clique)</h3>
-          <span class="muted">Mercado Livre, Shopee, Amazon BR, Keepa BR, Pichau, Terabyte e Pelando</span>
+          <h3>🛒 Suas Lojas Favoritas (1 Clique)</h3>
+          <div class="btn-group">
+            <span id="quick-links-subtitle" class="muted">Shopee, Amazon, Mercado Livre, AliExpress, KaBuM!, Pichau, Terabyte, Magalu e ChipArt</span>
+            <button id="btn-open-all-stores" type="button" class="btn btn-ghost btn-sm" title="Abre todas as suas lojas favoritas em abas já filtradas na busca atual">🗂️ Abrir Tudo em Abas</button>
+          </div>
         </div>
         <div id="quick-links-list" class="quick-links"></div>
       </div>
@@ -160,7 +162,7 @@
       <!-- Results Grid -->
       <div id="search-loading" class="loading-box hidden">
         <div class="spinner"></div>
-        <p>Consultando 10 fontes em paralelo (KaBuM!, Guerra Digital, CiaPC, WAZ, Ibyte, Fujioka, Carrefour, Buscapé, Zoom, Gatry)...</p>
+        <p>Consultando lojas diretas em paralelo (KaBuM!, ChipArt, Guerra Digital, CiaPC, WAZ, Ibyte, Fujioka, Carrefour e Gatry)...</p>
       </div>
       <div id="results-list" class="results-grid">
         <div class="empty-state">
@@ -401,6 +403,6 @@
   </main>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/app.js?v=3"></script>
+  <script src="/app.js?v=4"></script>
 </body>
 </html>

@@ -9,14 +9,14 @@ O painel abrirá automaticamente em **http://127.0.0.1:8765**.
 
 ## Recursos principais
 
-1. **🔍 Buscador Manual em 10 Fontes Confiáveis ao Vivo:**
-   - **Lojas diretas de Hardware/Tech:** **KaBuM!** (preço PIX + OpenBox), **Guerra Digital** (preço PIX + estoque), **CiaPC**, **WAZ Hardware**, **Ibyte**, **Fujioka** e **Carrefour**.
-   - **Agregadores & Promos:** **Buscapé** e **Zoom** (agregando Amazon, Mercado Livre, Magazine Luiza, Casas Bahia, Shopee e Fast Shop) + **Gatry Promoções**.
+1. **🔍 Buscador Manual em Lojas Diretas ao Vivo (sem intermediários de comissão):**
+   - **Lojas diretas de Hardware/Tech:** **KaBuM!** (preço PIX + OpenBox), **ChipArt** (preço PIX + OpenBox), **Guerra Digital** (preço PIX + estoque), **CiaPC**, **WAZ Hardware**, **Ibyte**, **Fujioka**, **Carrefour** e **Gatry Promoções**.
+   - **🛒 Suas Lojas Favoritas em 1 Clique (+ botão "Abrir Tudo em Abas"):** Shopee, Amazon BR, Mercado Livre, AliExpress, KaBuM!, Pichau, Terabyte, Magazine Luiza, ChipArt e Keepa BR — todos pré-filtrados na sua busca e faixa de preço!
    - **Filtros inteligentes de hardware:** *"Só peça avulsa"* (oculta PC Gamer Completo, Notebooks e acessórios), *"Modelo exato"* (evita misturar `4060` com `4060 Ti` ou `5600` com `5600G/X`), filtro por loja e anti-lixo (*sucata, defeito, caixa vazia*).
 
 2. **♻️ Seção Dedicada de Usados & Seminovos (1 Clique):**
    - Sempre visível no topo da busca (e em cada peça monitorada), pré-filtrada pelo seu termo e faixa de preço:
-   - **Amazon Quase Novo** (Menor Preço e Relevância — itens *Usado Como Novo / Muito Bom* vendidos pela Amazon), **Mercado Livre Usados** (Menor Preço e **Publicados Hoje**), **OLX** (por UF e mais recentes), **Facebook Marketplace** e **KaBuM! OpenBox**.
+   - **Amazon Quase Novo** (Menor Preço e Relevância — itens *Usado Como Novo / Muito Bom* vendidos pela Amazon), **Mercado Livre Usados** (Menor Preço e **Publicados Hoje**), **OLX** (por UF e mais recentes), **Facebook Marketplace**, **KaBuM! OpenBox** e **ChipArt OpenBox**.
 
 3. **🤖 Monitor Automático 24/7 + Alertas Grátis no Telegram:**
    - Cadastre peças com **teto de compra** e **preço médio de revenda**; o monitor roda em segundo plano e envia alertas no **Telegram** com preço, loja, lucro estimado e link direto.

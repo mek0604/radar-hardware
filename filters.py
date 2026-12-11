@@ -374,8 +374,22 @@ def build_quick_links(
         f"_OrderId_PRICE_ITEM*CONDITION_2230581_PublishedToday_YES{ml_price_seg}"
     )
 
-    # KaBuM! OpenBox
+    # KaBuM! & ChipArt (direct + OpenBox)
+    kabum_url = f"https://www.kabum.com.br/busca/{q_slug}"
     kabum_openbox_url = "https://www.kabum.com.br/openbox"
+    chipart_url = f"https://www.chipart.com.br/pesquisa?t={q_plus}"
+    chipart_openbox_url = f"https://www.chipart.com.br/pesquisa?t={q_plus}&f_departamento=openbox"
+
+    # AliExpress BR (sorted by lowest price + optional price range)
+    ali_params = [f"SearchText={q_plus}", "SortType=price_asc"]
+    if min_price > 0:
+        ali_params.append(f"minPrice={int(min_price)}")
+    if max_price > 0:
+        ali_params.append(f"maxPrice={int(max_price)}")
+    aliexpress_url = f"https://pt.aliexpress.com/wholesale?{'&'.join(ali_params)}"
+
+    # Magazine Luiza (sorted by lowest price)
+    magalu_url = f"https://www.magazineluiza.com.br/busca/{q_plus}/?sortOrientation=asc&sortType=price"
 
     # Keepa BR (price history on Amazon BR - domain 12)
     keepa_url = f"https://keepa.com/#!search/12-{q_pct}"
@@ -383,9 +397,6 @@ def build_quick_links(
     # Pichau & Terabyte (PC hardware giants)
     pichau_url = f"https://www.pichau.com.br/search?q={q_pct}&sort=price-asc"
     terabyte_url = f"https://www.terabyteshop.com.br/busca?str={q_plus}"
-
-    # Pelando (community deals & coupons)
-    pelando_url = f"https://www.pelando.com.br/busca/{q_slug}"
 
     return [
         # Grupo: Usados & Seminovos (Garimpo)
@@ -396,12 +407,16 @@ def build_quick_links(
         {"name": "OLX (Mais recentes)", "group": "used", "tag": "usados", "url": olx_url, "color": "#8b5cf6"},
         {"name": "Facebook Marketplace", "group": "used", "tag": "usados", "url": fb_url, "color": "#3b82f6"},
         {"name": "KaBuM! OpenBox", "group": "used", "tag": "usados", "url": kabum_openbox_url, "color": "#fb923c"},
-        # Grupo: Lojas & Histórico
-        {"name": "Mercado Livre (Todos)", "group": "new", "tag": "marketplace", "url": ml_url, "color": "#ca8a04"},
-        {"name": "Shopee (Menor preço)", "group": "new", "tag": "marketplace", "url": shopee_url, "color": "#f97316"},
-        {"name": "Amazon BR (Novos)", "group": "new", "tag": "loja", "url": amz_url, "color": "#0ea5e9"},
+        {"name": "ChipArt OpenBox", "group": "used", "tag": "usados", "url": chipart_openbox_url, "color": "#38bdf8"},
+        # Grupo: Suas Lojas Favoritas (1 Clique)
+        {"name": "Shopee", "group": "new", "tag": "loja", "url": shopee_url, "color": "#f97316"},
+        {"name": "Amazon BR", "group": "new", "tag": "loja", "url": amz_url, "color": "#0ea5e9"},
+        {"name": "Mercado Livre", "group": "new", "tag": "loja", "url": ml_url, "color": "#eab308"},
+        {"name": "AliExpress", "group": "new", "tag": "loja", "url": aliexpress_url, "color": "#ef4444"},
+        {"name": "KaBuM!", "group": "new", "tag": "loja", "url": kabum_url, "color": "#ff6500"},
+        {"name": "Pichau", "group": "new", "tag": "loja", "url": pichau_url, "color": "#dc2626"},
+        {"name": "Terabyte", "group": "new", "tag": "loja", "url": terabyte_url, "color": "#f43f5e"},
+        {"name": "Magazine Luiza", "group": "new", "tag": "loja", "url": magalu_url, "color": "#2563eb"},
+        {"name": "ChipArt", "group": "new", "tag": "loja", "url": chipart_url, "color": "#38bdf8"},
         {"name": "Keepa BR (Histórico)", "group": "new", "tag": "historico", "url": keepa_url, "color": "#10b981"},
-        {"name": "Pichau", "group": "new", "tag": "hardware", "url": pichau_url, "color": "#ef4444"},
-        {"name": "TerabyteShop", "group": "new", "tag": "hardware", "url": terabyte_url, "color": "#f43f5e"},
-        {"name": "Pelando (Cupons)", "group": "new", "tag": "promos", "url": pelando_url, "color": "#22c55e"},
     ]
