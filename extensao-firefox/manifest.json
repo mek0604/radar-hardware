@@ -15,11 +15,10 @@
   "content_scripts": [
     {
       "matches": [
-        "https://www.amazon.com.br/*",
+        "https://*.amazon.com.br/*",
         "https://*.olx.com.br/*",
         "https://www.facebook.com/marketplace/*",
-        "https://lista.mercadolivre.com.br/*",
-        "https://www.mercadolivre.com.br/*",
+        "https://*.mercadolivre.com.br/*",
         "https://shopee.com.br/*"
       ],
       "js": ["content.js"],
