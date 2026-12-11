@@ -15,16 +15,16 @@ USER_AGENT = (
     "Chrome/131.0.0.0 Safari/537.36"
 )
 
-STORE_PATTERNS: List[Tuple[str, List[str]]] = [
-    ("Mercado Livre", ["mercadolivre", "mercadolibre", "meli", "ml ", " ml", "no ml", "do ml"]),
-    ("Shopee", ["shopee", "shope.ee", "s.shopee"]),
-    ("Amazon", ["amazon", "amzn.to", "amz "]),
-    ("AliExpress", ["aliexpress", "s.click.aliexpress", "ali express", "ali "]),
-    ("KaBuM!", ["kabum", "kbm"]),
-    ("Pichau", ["pichau"]),
-    ("Terabyte", ["terabyte", "terabyteshop"]),
-    ("Magazine Luiza", ["magalu", "magazineluiza", "magazine luiza"]),
-    ("ChipArt", ["chipart"]),
+STORE_PATTERNS: List[Tuple[str, str]] = [
+    ("Mercado Livre", r"mercadolivre|mercadolibre|\bmeli\b|\b(?:no|do|pro|pelo)\s+ml\b|mercadolivre\.com"),
+    ("Shopee", r"shopee|shope\.ee"),
+    ("Amazon", r"\bamazon\b|amzn\.to"),
+    ("AliExpress", r"aliexpress|s\.click\.aliexpress|\bali\s+express\b"),
+    ("KaBuM!", r"\bkabum\b|\bkbm\b"),
+    ("Pichau", r"\bpichau\b"),
+    ("Terabyte", r"\bterabyte(?:shop)?\b"),
+    ("Magazine Luiza", r"\bmagalu\b|magazineluiza|magazine\s+luiza"),
+    ("ChipArt", r"\bchipart\b"),
 ]
 
 MY_PRIORITY_STORES = {
@@ -94,10 +94,9 @@ def _fetch_channel_html(username: str, timeout: int = 8) -> str:
 
 def detect_store(text_norm: str, urls: List[str]) -> str:
     combined = text_norm + " " + " ".join(u.lower() for u in urls)
-    for store_name, keys in STORE_PATTERNS:
-        for k in keys:
-            if k in combined:
-                return store_name
+    for store_name, pattern in STORE_PATTERNS:
+        if re.search(pattern, combined, re.I):
+            return store_name
     return "Outras"
 
 

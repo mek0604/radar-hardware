@@ -199,47 +199,25 @@ class RadarHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": True, "tracked": db.list_tracked_queries()})
             return
 
-        if path == "/api/build":
-            if not (body.get("title") or "").strip():
-                self._send_json({"ok": False, "error": "Informe o nome da peça."}, 400)
-                return
-            bid = db.add_build_item(body)
-            self._send_json({"ok": True, "id": bid, "items": db.list_build_items()}, 201)
-            return
-
-        if path == "/api/build/clear":
-            db.clear_build_items()
-            self._send_json({"ok": True, "items": []})
-            return
-
-        if path == "/api/coupons/refresh":
-            res = run_coupons_check(notify_telegram=True)
-            self._send_json(res)
-            return
-
-        if path == "/api/coupons/channels":
-            raw_u = body.get("username") or ""
-            uname = clean_channel_username(raw_u)
-            if not uname:
-                self._send_json({"ok": False, "error": "Informe o @username ou link t.me/canal."}, 400)
-                return
-            probe = fetch_channel_posts(uname, limit=12)
-            if not probe.get("ok"):
-                self._send_json({"ok": False, "error": probe.get("error", "Canal público não encontrado.")}, 400)
-                return
-            cid = db.add_telegram_channel(uname, probe.get("title") or f"@{uname}")
-            for p in probe.get("posts") or []:
-                db.upsert_coupon_post(p)
-            db.update_telegram_channel(cid, {"last_checked_at": int(time.time()), "last_status": "ok"})
-            self._send_json({"ok": True, "id": cid, "username": uname, "title": probe.get("title"), "imported": len(probe.get("posts") or [])}, 201)
-            return
-
         if path == "/api/saved":
             self._send_json({"ok": True, "deals": db.list_saved_deals()})
             return
 
         if path == "/api/settings":
             self._send_json({"ok": True, "settings": db.get_all_settings()})
+            return
+
+        if path == "/api/backup":
+            self._send_json(
+                {
+                    "ok": True,
+                    "exported_at": int(time.time()),
+                    "watchlists": db.list_watchlists(),
+                    "saved_deals": db.list_saved_deals(),
+                    "pc_build_items": db.list_build_items(),
+                    "telegram_channels": db.list_telegram_channels(),
+                }
+            )
             return
 
         if path == "/api/build":

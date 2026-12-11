@@ -331,6 +331,14 @@ def update_watchlist(wid: int, payload: Dict[str, Any]) -> None:
     with _LOCK:
         conn = get_conn()
         try:
+            if "query" in payload:
+                old_row = conn.execute("SELECT query FROM watchlists WHERE id=?", (wid,)).fetchone()
+                if old_row and (old_row["query"] or "").strip().lower() != str(payload["query"]).strip().lower():
+                    conn.execute("DELETE FROM seen_items WHERE watchlist_id=?", (wid,))
+                    conn.execute(
+                        "UPDATE watchlists SET last_lowest_price=0, last_best_source='', last_best_title='', last_best_url='', last_checked_at=0 WHERE id=?",
+                        (wid,),
+                    )
             conn.execute(f"UPDATE watchlists SET {', '.join(fields)} WHERE id=?", values)
             conn.commit()
         finally:
@@ -419,6 +427,9 @@ def add_alert(alert: Dict[str, Any]) -> int:
                     now,
                 ),
             )
+            conn.execute(
+                "DELETE FROM alerts WHERE id NOT IN (SELECT id FROM alerts ORDER BY created_at DESC LIMIT 250)"
+            )
             conn.commit()
             return int(cur.lastrowid)
         finally:
@@ -485,6 +496,9 @@ def record_price_history(
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (query_norm, lowest_price, median_price, best_source, best_title, best_url, now),
+            )
+            conn.execute(
+                "DELETE FROM price_history WHERE id NOT IN (SELECT id FROM price_history ORDER BY recorded_at DESC LIMIT 1500)"
             )
             conn.commit()
         finally:

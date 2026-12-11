@@ -193,7 +193,14 @@ $("#btn-open-all-stores").addEventListener("click", () => {
   const links = $$("#quick-links-list a.qlink").map((a) => a.href);
   if (!links.length) return;
   links.forEach((u) => window.open(u, "_blank", "noopener"));
-  toast(`Abrindo ${links.length} abas (se o Firefox bloquear pop-ups, clique em Permitir na barra superior).`);
+  toast(`Abrindo ${links.length} lojas em abas (se o Firefox bloquear pop-ups, clique em Permitir na barra superior).`);
+});
+
+$("#btn-open-all-used").addEventListener("click", () => {
+  const links = $$("#used-links-list a.qlink").map((a) => a.href);
+  if (!links.length) return;
+  links.forEach((u) => window.open(u, "_blank", "noopener"));
+  toast(`Abrindo ${links.length} abas de usados (se o Firefox bloquear pop-ups, clique em Permitir na barra superior).`);
 });
 
 /* ==================== SEARCH ==================== */
@@ -948,6 +955,14 @@ function recalcBuildProfit() {
   const netProfit = sell > 0 ? sell - feeVal - totalCost : 0;
   const roi = totalCost > 0 && sell > 0 ? (netProfit / totalCost) * 100 : 0;
 
+  try {
+    localStorage.setItem("radar_calc", JSON.stringify({
+      extra: $("#calc-extra").value,
+      sell: $("#calc-sell").value,
+      fee: $("#calc-fee").value,
+    }));
+  } catch (_) {}
+
   $("#calc-summary").innerHTML = `
     <div class="calc-kpi"><span>Custo Total</span><strong>${fmtBRL(totalCost)}</strong></div>
     <div class="calc-kpi"><span>Taxa (${feePct}%)</span><strong class="text-amber">${fmtBRL(feeVal)}</strong></div>
@@ -1016,6 +1031,24 @@ $$(".chip[data-fee]").forEach((ch) => {
   ch.addEventListener("click", () => {
     $("#calc-fee").value = ch.dataset.fee;
     recalcBuildProfit();
+  });
+});
+
+$$(".chip[data-target-roi]").forEach((ch) => {
+  ch.addEventListener("click", () => {
+    const partsSum = state.buildItems.reduce((acc, x) => acc + Number(x.price || 0), 0);
+    const totalCost = partsSum + Number($("#calc-extra").value || 0);
+    if (totalCost <= 0) {
+      toast("Adicione peças primeiro para calcular o preço sugerido.");
+      return;
+    }
+    const targetRoi = Number(ch.dataset.targetRoi) / 100;
+    const fee = Math.min(0.45, Number($("#calc-fee").value || 0) / 100);
+    // Exact selling price needed to net targetRoi after platform fee
+    const suggested = Math.ceil((totalCost * (1 + targetRoi)) / (1 - fee) / 10) * 10;
+    $("#calc-sell").value = suggested;
+    recalcBuildProfit();
+    toast(`Preço sugerido p/ +${ch.dataset.targetRoi}% líquido: ${fmtBRL(suggested)}`);
   });
 });
 
@@ -1123,6 +1156,16 @@ $("#btn-save-filters").addEventListener("click", async () => {
     }),
   });
   toast("Filtros globais salvos!");
+});
+
+$("#btn-export-backup").addEventListener("click", async () => {
+  const data = await api("/api/backup");
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `radar-hardware-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  toast("Backup JSON exportado (sem seu token do Telegram)!");
 });
 
 /* ==================== COUPONS RADAR (TELEGRAM CHANNELS) ==================== */
@@ -1345,6 +1388,14 @@ $("#cp-fwd-tg").addEventListener("change", async () => {
 
 /* ==================== INIT ==================== */
 (async function init() {
+  try {
+    const savedCalc = JSON.parse(localStorage.getItem("radar_calc") || "null");
+    if (savedCalc) {
+      if (savedCalc.extra !== undefined) $("#calc-extra").value = savedCalc.extra;
+      if (savedCalc.sell !== undefined) $("#calc-sell").value = savedCalc.sell;
+      if (savedCalc.fee !== undefined) $("#calc-fee").value = savedCalc.fee;
+    }
+  } catch (_) {}
   renderDefaultUsedLinks();
   await Promise.all([refreshHealth(), loadCoupons(false), loadWatchlists(), loadAlerts(), loadBuild(), loadSettings()]);
   renderDefaultUsedLinks();

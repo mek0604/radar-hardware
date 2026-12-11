@@ -142,7 +142,8 @@ def run_watchlist_check(watchlist_id: int, force_notify_telegram: bool = True) -
     all_excl = global_excl + wl_excl
 
     sources = [s.strip() for s in (wl.get("sources") or "").split(",") if s.strip()]
-    raw = search_all_sources(wl["query"], sources=sources, use_cache=False)
+    only_parts = bool(wl.get("only_parts", 1))
+    raw = search_all_sources(wl["query"], sources=sources, use_cache=False, only_parts=only_parts)
 
     # First score WITHOUT max_price cap so we can record accurate market median & lowest price
     market_scored = enrich_and_score_results(

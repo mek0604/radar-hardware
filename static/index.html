@@ -4,7 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Radar Hardware BR v2.0 — Buscador &amp; Monitor de Revenda</title>
-  <link rel="stylesheet" href="/styles.css?v=7" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%232563eb'/><text x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='38'>⚡</text></svg>" />
+  <link rel="stylesheet" href="/styles.css?v=8" />
 </head>
 <body>
   <header class="topbar">
@@ -115,7 +116,10 @@
       <div id="used-links-box" class="card used-card">
         <div class="card-header-inline">
           <h3>♻️ Garimpo de Usados &amp; Seminovos (Amazon Quase Novo, ML Usados, OLX, Facebook, OpenBox)</h3>
-          <span id="used-links-subtitle" class="muted">Vitrines de usados de informática (ao buscar uma peça, os botões filtram automaticamente pelo seu termo e preço)</span>
+          <div class="btn-group">
+            <span id="used-links-subtitle" class="muted">Vitrines de usados de informática (ao buscar uma peça, os botões filtram automaticamente pelo seu termo e preço)</span>
+            <button id="btn-open-all-used" type="button" class="btn btn-ghost btn-sm" title="Abre todos os sites de usados em abas">🗂️ Abrir Usados em Abas</button>
+          </div>
         </div>
         <div id="used-links-list" class="quick-links"></div>
       </div>
@@ -391,13 +395,19 @@
                 <input id="calc-fee" type="number" min="0" max="40" step="0.5" value="0" />
               </label>
             </div>
-            <div class="presets-row" style="margin-bottom:12px;">
+            <div class="presets-row" style="margin-bottom:8px;">
               <span class="muted">Taxa rápida:</span>
               <button type="button" class="chip" data-fee="0">PIX / Direto (0%)</button>
               <button type="button" class="chip" data-fee="10">OLX Pay (10%)</button>
               <button type="button" class="chip" data-fee="12">ML Clássico (12%)</button>
               <button type="button" class="chip" data-fee="14">Shopee (14%)</button>
               <button type="button" class="chip" data-fee="17">ML Premium (17%)</button>
+            </div>
+            <div class="presets-row" style="margin-bottom:12px;">
+              <span class="muted">Sugerir preço de venda p/ lucro líquido de:</span>
+              <button type="button" class="chip" data-target-roi="15">+15%</button>
+              <button type="button" class="chip" data-target-roi="25">+25%</button>
+              <button type="button" class="chip" data-target-roi="35">+35%</button>
             </div>
             <div id="calc-summary" class="calc-summary"></div>
           </div>
@@ -465,7 +475,10 @@
               <span>Palavras Negativas Globais (separadas por vírgula)</span>
               <textarea id="set-global-exclude" rows="6"></textarea>
             </label>
-            <button id="btn-save-filters" type="button" class="btn btn-primary">💾 Salvar Filtros</button>
+            <div class="btn-group">
+              <button id="btn-save-filters" type="button" class="btn btn-primary">💾 Salvar Filtros</button>
+              <button id="btn-export-backup" type="button" class="btn btn-ghost">📥 Exportar Backup (JSON)</button>
+            </div>
           </div>
         </div>
       </div>
@@ -473,6 +486,6 @@
   </main>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/app.js?v=7"></script>
+  <script src="/app.js?v=8"></script>
 </body>
 </html>
