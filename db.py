@@ -152,10 +152,10 @@ def init_db() -> None:
                 if col_name not in wl_cols:
                     conn.execute(f"ALTER TABLE watchlists ADD COLUMN {col_name} TEXT DEFAULT ''")
 
-            # Upgrade existing watchlists to direct stores (without Buscapé/Zoom) + ChipArt
+            # Upgrade existing watchlists to national direct stores (without Buscapé/Zoom/Carrefour)
             conn.execute(
-                "UPDATE watchlists SET sources = ? WHERE sources LIKE '%buscape%' OR sources LIKE '%zoom%'",
-                ("kabum,chipart,guerradigital,ciapc,waz,ibyte,fujioka,carrefour,gatry",),
+                "UPDATE watchlists SET sources = ? WHERE sources LIKE '%buscape%' OR sources LIKE '%zoom%' OR sources LIKE '%carrefour%'",
+                ("kabum,chipart,guerradigital,ciapc,waz,ibyte,fujioka,gatry",),
             )
             # Default settings
             defaults = {
@@ -291,7 +291,7 @@ def create_watchlist(payload: Dict[str, Any]) -> int:
                     float(payload.get("resale_price") or 0),
                     str(payload.get("exclude_words") or "").strip(),
                     1 if payload.get("only_parts", True) else 0,
-                    str(payload.get("sources") or "kabum,chipart,guerradigital,ciapc,waz,ibyte,fujioka,carrefour,gatry"),
+                    str(payload.get("sources") or "kabum,chipart,guerradigital,ciapc,waz,ibyte,fujioka,gatry"),
                     max(5, int(payload.get("interval_minutes") or 15)),
                     1 if payload.get("enabled", True) else 0,
                     str(payload.get("uf") or "").strip().lower(),

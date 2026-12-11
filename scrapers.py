@@ -353,7 +353,7 @@ def search_ciapc(query: str) -> List[Dict[str, Any]]:
     return out
 
 
-# ==================== 4–7. VTEX JSON STORES (WAZ, Ibyte, Fujioka, Carrefour) ====================
+# ==================== 4–6. VTEX JSON STORES (WAZ, Ibyte, Fujioka) ====================
 def _search_vtex(
     base_url: str,
     source_name: str,
@@ -440,11 +440,7 @@ def search_fujioka(query: str) -> List[Dict[str, Any]]:
     return _search_vtex("https://www.fujioka.com.br", "Fujioka", "fujioka", "Fujioka", query, limit=20)
 
 
-def search_carrefour(query: str) -> List[Dict[str, Any]]:
-    return _search_vtex("https://www.carrefour.com.br", "Carrefour", "carrefour", "Carrefour", query, limit=24)
-
-
-# ==================== 9. GATRY PROMOS (Community Flash Deals) ====================
+# ==================== 7. GATRY PROMOS (Community Flash Deals) ====================
 def fetch_gatry_feed(max_pages: int = 3) -> List[Dict[str, Any]]:
     cache_key = f"gatry_feed:{max_pages}"
     now = time.time()
@@ -540,7 +536,6 @@ ALL_SOURCE_IDS = [
     "waz",
     "ibyte",
     "fujioka",
-    "carrefour",
     "gatry",
 ]
 
@@ -552,7 +547,6 @@ COLLECTORS = {
     "waz": ("WAZ Hardware", search_waz),
     "ibyte": ("Ibyte", search_ibyte),
     "fujioka": ("Fujioka", search_fujioka),
-    "carrefour": ("Carrefour", search_carrefour),
     "gatry": ("Gatry Promos", search_gatry),
 }
 
